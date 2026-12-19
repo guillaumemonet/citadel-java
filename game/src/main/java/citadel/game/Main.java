@@ -26,7 +26,11 @@ public final class Main {
     private Main() {
     }
 
-    /** Each key and the action it stands for, as jME's mappings had them. */
+    /**
+     * Each key and the action it stands for, by its place on the keyboard as jME's mappings had
+     * them: W, A, S and D are Z, Q, S and D on an AZERTY keyboard. The map goes by the letter
+     * printed on the key instead (below), and Z by its place, like the Amiga's raw key code.
+     */
     private static final Map<Integer, String> KEYS = new HashMap<>();
 
     static {
@@ -42,7 +46,6 @@ public final class Main {
         KEYS.put(GLFW_KEY_SPACE, "space");
         KEYS.put(GLFW_KEY_LEFT_CONTROL, "fire");
         KEYS.put(GLFW_KEY_RIGHT_CONTROL, "fire");
-        KEYS.put(GLFW_KEY_M, "map");
         KEYS.put(GLFW_KEY_TAB, "map");
         KEYS.put(GLFW_KEY_P, "pause");
         KEYS.put(GLFW_KEY_ESCAPE, "escape");
@@ -87,11 +90,15 @@ public final class Main {
         game.settings(window.settings());
         game.mouse(window.mouse(), window::grabMouse);
         window.onKey((key, scancode, pressed, mods) -> {
-            String action = KEYS.get(key);
+            char letter = KitWindow.letter(key, scancode);
+            String action = letter == 'M' ? "map" : KEYS.get(key);
             if (action != null) {
                 game.action(action, pressed);
             }
-            game.typed(KitWindow.letter(key, scancode), pressed);
+            if (key == GLFW_KEY_Z) {
+                game.action("szum", pressed);
+            }
+            game.typed(letter, pressed);
         });
         window.run(game);
         mixer.close();

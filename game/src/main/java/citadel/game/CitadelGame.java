@@ -396,6 +396,10 @@ public final class CitadelGame implements GlGame, Server.Host {
             if (pressed && game.inventory.current != MACHINEGUN) {
                 game.fire();
             }
+        } else if ("szum".equals(name) && pressed) {
+            // cc_z: the key at Z's place turns the interference burst on and off, as in the
+            // original, whose raw key codes are places on the keyboard rather than letters
+            game.toggleSzum();
         } else if ("nextWeapon".equals(name) && pressed) {
             nextWeapon();
         } else if (name.startsWith("weapon") && pressed) {
@@ -438,10 +442,6 @@ public final class CitadelGame implements GlGame, Server.Host {
         }
         if (mode != Mode.PLAYING || !pressed || paused || letter == 0 || game == null) {
             return;
-        }
-        // cc_z: Z turns the interference burst on and off, as in the original
-        if (letter == 'z' || letter == 'Z') {
-            game.toggleSzum();
         }
         game.typeLetter(letter);
     }

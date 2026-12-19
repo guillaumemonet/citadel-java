@@ -11,7 +11,7 @@ dependencies {
     implementation("org.jmonkeyengine:jme3-desktop:$jme")
     implementation("org.jmonkeyengine:jme3-lwjgl3:$jme")
     // the start-up screen: studio logo, finding, importing or downloading the disks
-    implementation("fr.eloane.kit:kit-launcher-desktop:0.3.0")
+    implementation("fr.eloane.kit:kit-launcher-desktop:0.6.0")
 }
 
 // config_adf.json, at the root of the repository, describes the disks for the launcher

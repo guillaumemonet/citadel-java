@@ -51,26 +51,46 @@ règles du jeu.
   </tr>
 </table>
 
-## Jouer
+## Démarrage rapide
 
-### Depuis un paquet
+### Windows
 
-`gradle :game:jpackage` construit un dossier autonome avec son propre environnement d'exécution Java (voir
-[Empaquetage](#empaquetage)). Il ne contient aucune donnée du jeu : au premier lancement, il cherche les cinq disquettes
-originales de Citadel sous forme d'images `.adf`, et propose de les télécharger ou d'indiquer un dossier qui
-les contient.
+Télécharger `Citadel-<version>-windows-x64.zip` dans les
+[Releases](https://github.com/guillaumemonet/citadel-java/releases/latest), le décompresser et lancer
+**`Citadel\Citadel.exe`**. Java est inclus, rien à installer.
 
-### Depuis les sources
+### Depuis les sources (PC)
 
-Il faut une chaîne d'outils JDK 21 et les cinq images disque d'origine, qui ne font pas partie de ce
-dépôt : placez les fichiers `.adf` dans `../adf`, ou indiquez un autre emplacement au build avec `-Padf=<path>`.
-Leurs noms n'ont pas d'importance, chaque disquette est reconnue par son bloc d'amorce. Gradle télécharge
-jMonkeyEngine lors du premier build.
+Prérequis : **Java 21** (JDK) ; le wrapper Gradle est fourni, et Gradle télécharge jMonkeyEngine
+lors du premier build. La bibliothèque commune
+[amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit) est compilée avec le jeu et doit
+se trouver deux dossiers plus haut, comme dans le dossier de travail du studio :
 
-```sh
-gradle :game:run                   # la couverture, puis le menu du serveur dans le hangar
-gradle :game:run --args=LEVEL05B   # ou directement dans un niveau, puis la suite de la campagne
+```bash
+git clone https://github.com/guillaumemonet/amiga-port-kit.git ports/amiga-port-kit
+git clone https://github.com/guillaumemonet/citadel-java.git ports/citadel-java/citadel-java
+cd ports/citadel-java/citadel-java
+./gradlew :game:run                   # la couverture, puis le menu du serveur dans le hangar
+./gradlew :game:run --args=LEVEL05B   # ou directement dans un niveau, puis la suite de la campagne
 ```
+
+### Les disquettes
+
+Au lancement, le logo d'Eloane Studio s'affiche pendant la recherche des cinq disquettes d'origine
+(écran de démarrage commun d'[amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit)).
+S'il en manque, un écran propose :
+
+- **Télécharger** : les cinq disquettes, une archive zip de 3,6 Mo sur
+  [amiga500archive.com](https://www.amiga500archive.com/). Virtual Design a publié Citadel, code et
+  données, sous licence GNU GPL-3.0 ([pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel)).
+  Rien n'est téléchargé sans votre clic ;
+- **Importer des fichiers…** : choisir les fichiers `.adf` (ou `.adz`, `.zip`), ou les déposer sur
+  la fenêtre. Ils sont copiés dans `~/.amiga-ports/citadel/adf` ;
+- **Ouvrir le dossier**, **Réessayer**, **Quitter**.
+
+Depuis les sources, les disquettes sont aussi cherchées dans `../adf` (ou `-Padf=<path>`). Leurs
+noms n'ont pas d'importance : chaque disquette est reconnue par son bloc d'amorce (voir
+`config_adf.json`). La disquette 2 ne contient que l'intro de démonstration et est facultative.
 
 Rien n'est converti à l'avance : cartes, graphismes, palettes, sons, polices et écrans sont lus
 sur les disquettes et décodés en mémoire au fur et à mesure que le jeu en a besoin (voir `citadel.core.disk`). Les
@@ -141,12 +161,12 @@ du lecteur d'intro), et les poussées qui accompagnent un coup reçu (`sv_AddMov
 | `game` | interface jMonkeyEngine | `core`, jME 3.9 |
 
 `core` ne dépend ni de jMonkeyEngine ni de `java.desktop`, si bien que l'ensemble des règles tourne
-sans affichage. `gradle :core:test` les met à l'épreuve sur les cartes fournies, notamment avec une marche aléatoire de
+sans affichage. `./gradlew :core:test` les met à l'épreuve sur les cartes fournies, notamment avec une marche aléatoire de
 20 000 pas à travers cinq niveaux qui vérifie que le joueur ne se retrouve jamais de l'autre côté d'une porte fermée.
 
 <img src="docs/images/level-overview.png" alt="Vue d'ensemble de LEVEL01A" width="400" align="right">
 
-L'exportateur (`gradle :tools:convert`, qui lit le répertoire `Data/` d'Amiga-Citadel) écrit un dump lisible
+L'exportateur (`./gradlew :tools:convert`, qui lit le répertoire `Data/` d'Amiga-Citadel) écrit un dump lisible
 et une vue d'ensemble de chaque niveau dans `build/assets/maps` — murs en blanc, portes en bleu, interrupteurs en ambre, colonnes en gris, objets en
 vert, ennemis en rouge, le point d'apparition sous forme de carré bleu et la sortie sous forme de carré vert — c'est ainsi que le
 décodage a été vérifié par rapport au jeu.
@@ -156,7 +176,7 @@ par colonnes avec un pas de 65 octets, et l'indice de couleur est inversé bit �
 octet, parce que la macro chunky-vers-planar consomme d'abord le bit 7. Les valeurs des cellules indexent les tables de
 sprites du moteur à partir de 1.
 
-Pour vérifier sans qu'une fenêtre gêne, `gradle :game:shot` rend une seule image dans
+Pour vérifier sans qu'une fenêtre gêne, `./gradlew :game:shot` rend une seule image dans
 `build/shots` puis s'arrête : `-Plevel=LEVEL03C`,
 `-Pscreen=title|hangar|slots|credits|map|endlevel|dead|gameover|victory|epilogue`,
 `-Pat=x,y,angle`, `-Pcheat=HOTKISS`, `-Pframe=N` pour la prendre plus tard (l'interface avance de quatre
@@ -167,8 +187,9 @@ VBLANK par image sur ce chemin). Toutes les captures d'écran de cette page ont 
 ## Empaquetage
 
 ```sh
-gradle :game:jpackage              # un dossier autonome dans game/build/jpackage/Citadel
-gradle :game:jpackage -Ptype=msi   # un installateur Windows, qui nécessite le WiX toolset
+./gradlew :game:jpackage              # un dossier autonome dans game/build/jpackage/Citadel
+./gradlew :game:packageZip            # ce dossier zippé pour une release, dans game/build/distributions
+./gradlew :game:jpackage -Ptype=msi   # un installateur Windows, qui nécessite le WiX toolset
 ```
 
 Le résultat embarque son propre environnement d'exécution Java et le jeu, mais aucune donnée du jeu : environ 80 Mo, pour l'essentiel
@@ -176,11 +197,10 @@ l'environnement d'exécution. Deux choses évitent qu'il fasse le double — `--
 JDK à ce que jME utilise vraiment, et la suppression des bibliothèques natives LWJGL de toutes les plateformes sauf
 celle pour laquelle on construit.
 
-Au premier lancement, le jeu demande s'il faut télécharger les cinq images disque (une archive zip d'environ 4 Mo sur
-amiga500archive.com), ou utiliser un dossier qui les contient déjà. Il conserve les disquettes téléchargées
-et le fichier de sauvegarde dans un dossier propre à chaque utilisateur :
+Les disquettes vont dans `~/.amiga-ports/citadel/adf` (voir [Les disquettes](#les-disquettes)). Le
+fichier de sauvegarde est conservé dans un dossier propre à chaque utilisateur :
 `%LOCALAPPDATA%\Citadel` sous Windows, `~/Library/Application Support/Citadel` sous macOS,
-`~/.local/share/citadel` ailleurs. Supprimez ce dossier pour repartir de zéro.
+`~/.local/share/citadel` ailleurs.
 
 ## Documentation
 
@@ -206,7 +226,7 @@ Ce projet nécessite des fichiers du jeu d'origine, comme les cinq disquettes du
 
 Chaque utilisateur doit se procurer et fournir ses propres fichiers de jeu auprès d'une source légalement autorisée. Avant de télécharger ou d'utiliser ce moteur, l'utilisateur doit confirmer qu'il possède une copie du jeu d'origine obtenue légalement.
 
-Au premier lancement, le jeu propose de télécharger les cinq disquettes (une archive d'environ 4 Mo sur amiga500archive.com) ou d'indiquer un dossier qui les contient.
+Au premier lancement, le jeu demande à l'utilisateur ses propres images de disquettes, ou propose de les télécharger : Virtual Design a publié Citadel, code et données, sous licence GNU GPL-3.0, et les sources officielles sont sur [pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Rien n'est téléchargé sans son accord. Ni le dépôt ni le paquet Windows ne contiennent de données du jeu. Les captures d'écran de ce README servent seulement à illustrer le projet.
 
 Eloane Studio n'héberge, ne distribue ni ne fournit de copies non autorisées de données de jeu protégées par le droit d'auteur.
 
@@ -216,6 +236,8 @@ Les noms, marques, graphismes, musiques et autres éléments propriétaires de *
 
 Ce projet est une implémentation indépendante et non officielle ; il n'est ni affilié, ni approuvé, ni soutenu par les développeurs ou les éditeurs du jeu d'origine.
 
+Ce projet est strictement non commercial. Si un ayant droit souhaite son retrait, il suffit d'ouvrir une *issue* ou de contacter l'auteur.
+
 ### Préservation
 
 Ce projet a pour but de préserver le comportement technique et l'expérience de jeu des jeux vidéo classiques, tout en les rendant accessibles sur les systèmes modernes.
@@ -224,6 +246,6 @@ Le moteur est fourni à des fins de compatibilité, de préservation et d'éduca
 
 ### Crédits et licence
 
-Citadel est Copyright © 1995, 2022 Virtual Design. Code d'origine de Kane of Suspect. Portage Java et jMonkeyEngine : **Guillaume Monet**.
+Citadel est Copyright © 1995, 2022 Virtual Design. Code original de Kane of Suspect. Sources d'origine : [pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Portage Java et jMonkeyEngine : **Guillaume Monet**, [Eloane Studio](https://studio.eloane.fr/). Écran de démarrage, lecture et téléchargement des disquettes : [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit).
 
-Ce paquet peut être copié et utilisé librement à des fins non commerciales, selon les termes de la licence **GNU GPL-3.0** ; voir [LICENSE](LICENSE). Il est fourni sans aucune garantie.
+Ce paquet peut être librement copié et utilisé à des fins non commerciales selon les termes de la licence **GNU GPL-3.0** ; voir [LICENSE](LICENSE). Il est fourni sans aucune garantie.

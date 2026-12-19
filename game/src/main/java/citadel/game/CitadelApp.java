@@ -7,6 +7,7 @@ import citadel.core.GameState;
 import citadel.core.Level;
 import citadel.core.SaveGame;
 import citadel.core.Structure;
+import citadel.core.disk.GameDisks;
 
 import com.jme3.app.SimpleApplication;
 import com.jme3.app.state.ScreenshotAppState;
@@ -33,8 +34,8 @@ import com.jme3.system.AppSettings;
  * it, as {@code do_JakiKoniec} does.
  *
  * <pre>
- *   gradle :game:run                      the front end
- *   gradle :game:run --args=LEVEL05B      straight into a level, then on through the campaign
+ *   ./gradlew :game:run                      the front end
+ *   ./gradlew :game:run --args=LEVEL05B      straight into a level, then on through the campaign
  * </pre>
  *
  * Controls: the mouse turns, W/S walk, A/D strafe, left mouse or Ctrl fires, E or right mouse
@@ -51,6 +52,8 @@ public final class CitadelApp extends SimpleApplication
 
     /** A map to go straight into, or null for the front end. */
     private final String requested;
+    /** The original floppies, which everything is read from. */
+    private final GameDisks disks;
 
     private Level level;
     private GameState game;
@@ -82,22 +85,25 @@ public final class CitadelApp extends SimpleApplication
     private Server server;
     private Screens screens;
 
-    public CitadelApp(String requested) {
+    public CitadelApp(String requested, GameDisks disks) {
         this.requested = requested;
+        this.disks = disks;
     }
 
     public static void main(String[] args) {
         // exit explicitly: once a Swing dialog has been shown, the AWT thread keeps the JVM alive
+        GameDisks disks = null;
         try {
-            if (!Provision.ensure()) {
-                System.exit(0);
-            }
+            disks = Disks.launch();
         } catch (Exception e) {
             e.printStackTrace();
             System.exit(1);
         }
+        if (disks == null) {
+            System.exit(0);
+        }
         String want = (args.length > 0) ? args[0] : null;
-        CitadelApp app = new CitadelApp(want);
+        CitadelApp app = new CitadelApp(want, disks);
 
         AppSettings settings = new AppSettings(true);
         settings.setTitle("Citadel");
@@ -111,11 +117,7 @@ public final class CitadelApp extends SimpleApplication
 
     @Override
     public void simpleInitApp() {
-        try {
-            assets = new Assets(assetManager);
-        } catch (Exception e) {
-            throw new IllegalStateException("cannot open the Citadel disks", e);
-        }
+        assets = new Assets(assetManager, disks);
         String paceProperty = System.getProperty("citadel.pace");
         if (paceProperty != null) {
             pace = Float.parseFloat(paceProperty);
@@ -251,7 +253,7 @@ public final class CitadelApp extends SimpleApplication
     @Override
     public File saveFile() {
         String wanted = System.getProperty("citadel.save");
-        return wanted != null ? new File(wanted) : new File(Provision.userHome(), "Savegame.DAT");
+        return wanted != null ? new File(wanted) : new File(Disks.userHome(), "Savegame.DAT");
     }
 
     @Override

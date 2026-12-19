@@ -7,8 +7,8 @@ The format readers live in `:core` and have no dependencies at all; this module 
 WAV writing on top.
 
 ```sh
-gradle :tools:convert                                       # ../Amiga-Citadel/Data -> build/assets
-gradle :tools:inspect -Pargs="../../Amiga-Citadel/Data/GAME/MAPS/LEVEL01A.MAP 24 7"
+./gradlew :tools:convert                                       # ../Amiga-Citadel/Data -> build/assets
+./gradlew :tools:inspect -Pargs="../../Amiga-Citadel/Data/GAME/MAPS/LEVEL01A.MAP 24 7"
 ```
 
 `Convert` also takes flags directly: `--gfx`, `--maps`, `--sounds` run one stage only, and `--raw`

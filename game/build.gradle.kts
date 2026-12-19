@@ -10,6 +10,13 @@ dependencies {
     implementation("org.jmonkeyengine:jme3-core:$jme")
     implementation("org.jmonkeyengine:jme3-desktop:$jme")
     implementation("org.jmonkeyengine:jme3-lwjgl3:$jme")
+    // the start-up screen: studio logo, finding, importing or downloading the disks
+    implementation("fr.eloane.kit:kit-launcher-desktop:0.3.0")
+}
+
+// config_adf.json, at the root of the repository, describes the disks for the launcher
+tasks.named<ProcessResources>("processResources") {
+    from(rootProject.file("config_adf.json"))
 }
 
 application {
@@ -20,7 +27,7 @@ tasks.withType<JavaExec>().configureEach {
     // the original floppy images, which everything is read from, and where to save
     systemProperty("citadel.adf", adfDir.absolutePath)
     systemProperty("citadel.save", rootProject.file("build/Savegame.DAT").absolutePath)
-    // gradle :game:run -Ppace=20  to try a different game speed
+    // ./gradlew :game:run -Ppace=20  to try a different game speed
     (project.findProperty("pace") as String?)?.let { systemProperty("citadel.pace", it) }
 }
 
@@ -46,11 +53,12 @@ tasks.register<JavaExec>("shot") {
 
 // ---------------------------------------------------------------- packaging
 //
-// gradle :game:jpackage            a self-contained folder under build/jpackage/Citadel
-// gradle :game:jpackage -Ptype=msi an installer, which needs the WiX toolset on Windows
+// ./gradlew :game:jpackage            a self-contained folder under build/jpackage/Citadel
+// ./gradlew :game:jpackage -Ptype=msi an installer, which needs the WiX toolset on Windows
+// ./gradlew :game:packageZip         the folder, zipped for a release: build/distributions
 //
-// The package holds no game data. On first start the game looks for the five .adf disk images and
-// offers to download them into a per-user folder (see citadel.game.Provision).
+// The package holds no game data. On start-up the studio's launcher looks for the five .adf disk
+// images and offers to download or import them (see citadel.game.Disks and config_adf.json).
 
 val appName = "Citadel"
 
@@ -104,8 +112,8 @@ tasks.register<Exec>("jpackage") {
             exe.absolutePath,
             "--type", type,
             "--name", appName,
-            "--app-version", "1.0",
-            "--vendor", "Guillaume Monet",
+            "--app-version", project.version.toString(),
+            "--vendor", "Eloane Studio",
             "--description", "Citadel, the 1995 Amiga game, ported to Java and jMonkeyEngine",
             "--input", stageDir.get().asFile.absolutePath,
             "--dest", out.absolutePath,
@@ -128,4 +136,16 @@ tasks.register<Exec>("jpackage") {
         commandLine(options)
         logger.lifecycle("jpackage --type $type -> ${out.absolutePath}")
     }
+}
+
+/** The release archive: the self-contained folder, and never any disk image. */
+tasks.register<Zip>("packageZip") {
+    group = "citadel"
+    description = "Zips the self-contained application for a release."
+    dependsOn("jpackage")
+    from(outDir) { include("$appName/**") }
+    exclude("**/*.adf", "**/*.adz", "**/Savegame.DAT")
+    destinationDirectory.set(layout.buildDirectory.dir("distributions"))
+    val os = nativeTag.removePrefix("natives-").substringBefore('-')
+    archiveFileName.set("$appName-${project.version}-$os-x64.zip")
 }

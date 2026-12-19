@@ -148,7 +148,7 @@ final class Server extends FrontScript {
     }
 
     /**
-     * {@code gradle :game:run --args=LEVEL05B}: straight into a map. One of ETAPY's goes on
+     * {@code ./gradlew :game:run --args=LEVEL05B}: straight into a map. One of ETAPY's goes on
      * through the campaign from there, as if the levels before it had been played; any other is
      * played the way a training map is.
      */

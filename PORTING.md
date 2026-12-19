@@ -24,12 +24,12 @@ Requires a JDK 21 toolchain. `build/` and `tools/out/` are gitignored.
 ## Getting a level on screen
 
 ```sh
-gradle :game:run                   # the cover picture, then the server's menu
-gradle :game:run --args=LEVEL05B   # straight into a level, then on through the campaign
+./gradlew :game:run                   # the cover picture, then the server's menu
+./gradlew :game:run --args=LEVEL05B   # straight into a level, then on through the campaign
 ```
 
 The game reads everything from the five original disk images in `../adf` (or `-Padf=<path>`) and
-decodes it in memory; there is no conversion step. `gradle :tools:convert` still exports the
+decodes it in memory; there is no conversion step. `./gradlew :tools:convert` still exports the
 repository's `Data/` to PNG, WAV and text dumps, for looking at.
 
 ### The disks
@@ -63,12 +63,12 @@ are used as they are. The offsets inside SERVER follow from its `>extern` chain:
 Useful while debugging:
 
 ```sh
-gradle :game:shot -Plevel=LEVEL03C            # render one frame to build/shots
-gradle :game:shot -Pcam=top                   # top-down, to compare against maps/*.png
-gradle :game:shot -Pscreen=endlevel           # a front-end screen: title, hangar, slots,
+./gradlew :game:shot -Plevel=LEVEL03C            # render one frame to build/shots
+./gradlew :game:shot -Pcam=top                   # top-down, to compare against maps/*.png
+./gradlew :game:shot -Pscreen=endlevel           # a front-end screen: title, hangar, slots,
                                               # credits, map, endlevel, dead, gameover,
                                               # victory, epilogue; -Pframe=N to wait longer
-gradle :tools:inspect -Pargs="../../Amiga-Citadel/Data/GAME/MAPS/LEVEL01A.MAP 24 7"
+./gradlew :tools:inspect -Pargs="../../Amiga-Citadel/Data/GAME/MAPS/LEVEL01A.MAP 24 7"
 ```
 
 ## Formats
@@ -234,7 +234,7 @@ the length, and its direction is still taken as one of the eight.
 
 ## Tests
 
-`gradle :core:test` runs headless against the shipped maps and disks: about 190 tests covering parsing,
+`./gradlew :core:test` runs headless against the shipped maps and disks: about 190 tests covering parsing,
 movement, doors, switches, pickups, line of sight, enemy movement, the animation tables, the
 interference burst, exhaustion, the cheat codes, the save file, LevelLoop and MAPA, the music,
 and the four data tables whose exhaustiveness the transitions

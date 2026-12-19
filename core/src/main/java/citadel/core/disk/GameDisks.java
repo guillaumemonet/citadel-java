@@ -71,9 +71,22 @@ public final class GameDisks implements DataSource {
                 }
             }
         }
-        GameDisks g = new GameDisks();
+        List<Adf> loaded = new ArrayList<Adf>();
         for (Path p : images) {
-            Adf adf = Adf.load(p);
+            loaded.add(Adf.load(p));
+        }
+        return of(loaded, "the .adf images in " + dir);
+    }
+
+    /**
+     * Serves disk images already in memory, in any order: each one is recognised by its boot
+     * block, and anything that is not a Citadel disk is left out.
+     *
+     * @param where what the images are, for the message when a disk is missing
+     */
+    public static GameDisks of(List<Adf> images, String where) throws IOException {
+        GameDisks g = new GameDisks();
+        for (Adf adf : images) {
             int n = number(adf);
             if (n > 0 && g.disks[n] == null) {
                 g.disks[n] = adf;
@@ -82,7 +95,7 @@ public final class GameDisks implements DataSource {
         List<Integer> missing = g.missing();
         if (!missing.isEmpty()) {
             throw new IOException("Citadel disk" + (missing.size() > 1 ? "s " : " ") + missing
-                    + " not found among the .adf images in " + dir);
+                    + " not found among " + where);
         }
         return g;
     }

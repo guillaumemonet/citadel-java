@@ -1,0 +1,28 @@
+{
+    "$schema": "../../amiga-port-kit/schema/config_adf.schema.json",
+    "game": "Citadel",
+    "id": "citadel",
+    "data": {
+        "required": true,
+        "format": "ADF",
+        "localImport": true,
+        "disks": [
+            { "id": "disk1", "label": "Disk 1", "bootId": "DOS", "files": ["CITADEL"] },
+            { "id": "disk2", "label": "Disk 2 (intro)", "bootId": "CYT2", "optional": true },
+            { "id": "disk3", "label": "Disk 3", "bootId": "CYT3" },
+            { "id": "disk4", "label": "Disk 4", "bootId": "CYT4" },
+            { "id": "disk5", "label": "Disk 5", "bootId": "CYT5" }
+        ],
+        "download": {
+            "enabled": true,
+            "url": "https://www.amiga500archive.com/",
+            "type": "external",
+            "description": "Citadel (Virtual Design, 1995) — released under the GPL by its authors (3.6 MB)",
+            "license": "permission",
+            "sources": "https://github.com/pawelmat/Amiga-Citadel",
+            "files": [
+                { "url": "https://www.amiga500archive.com/dl.php?id=JEIEHMMHMF", "sha256": "e2f7427b3ef8a9300d80a4e637e8d1884cfc64417227575dedc0852ec246ff5e" }
+            ]
+        }
+    }
+}

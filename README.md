@@ -51,26 +51,46 @@ game rules.
   </tr>
 </table>
 
-## Playing
+## Quick start
 
-### From a package
+### Windows
 
-`gradle :game:jpackage` builds a self-contained folder with its own Java runtime (see
-[Packaging](#packaging)). It holds no game data: on first start it looks for the five original
-Citadel disks as `.adf` images, and offers to download them or to point at a folder that holds
-them.
+Download `Citadel-<version>-windows-x64.zip` from the
+[Releases](https://github.com/guillaumemonet/citadel-java/releases/latest), unzip it and run
+**`Citadel\Citadel.exe`**. Java is included, there is nothing to install.
 
-### From source
+### From source (PC)
 
-Needs a JDK 21 toolchain and the five original disk images, which are not part of this
-repository: put the `.adf` files in `../adf`, or point the build elsewhere with `-Padf=<path>`.
-Their names do not matter, each disk is recognised by its boot block. Gradle downloads
-jMonkeyEngine on first build.
+Requirement: **Java 21** (JDK); the Gradle wrapper is provided, and Gradle downloads
+jMonkeyEngine on first build. The shared library
+[amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit) is built with the game and must
+sit two folders up, as in the studio's working folder:
 
-```sh
-gradle :game:run                   # the cover, then the server's menu in the hangar
-gradle :game:run --args=LEVEL05B   # or straight into a level, and on through the campaign
+```bash
+git clone https://github.com/guillaumemonet/amiga-port-kit.git ports/amiga-port-kit
+git clone https://github.com/guillaumemonet/citadel-java.git ports/citadel-java/citadel-java
+cd ports/citadel-java/citadel-java
+./gradlew :game:run                   # the cover, then the server's menu in the hangar
+./gradlew :game:run --args=LEVEL05B   # or straight into a level, and on through the campaign
 ```
+
+### The disks
+
+On launch, the Eloane Studio logo is shown while the five original disks are looked for (common
+start-up screen of [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit)). If they are
+missing, a screen offers to:
+
+- **Download**: the five disks, a zip of 3.6 MB from
+  [amiga500archive.com](https://www.amiga500archive.com/). Virtual Design released Citadel, code and
+  data, under the GNU GPL-3.0 ([pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel)).
+  Nothing is downloaded without your click;
+- **Import files…**: pick the `.adf` files (or `.adz`, `.zip`), or drop them on the window. They
+  are copied to `~/.amiga-ports/citadel/adf`;
+- **Open folder**, **Retry**, **Quit**.
+
+From source, the disks are also looked for in `../adf` (or `-Padf=<path>`). Their names do not
+matter: each disk is recognised by its boot block (see `config_adf.json`). Disk 2 only carries the
+attract-mode intro and is optional.
 
 Nothing is converted ahead of time: maps, graphics, palettes, sounds, fonts and screens are read
 off the disks and decoded in memory as the game needs them (see `citadel.core.disk`). The
@@ -141,12 +161,12 @@ rebound). [PORTING.md](PORTING.md#state) keeps the full list.
 | `game` | jMonkeyEngine front end | `core`, jME 3.9 |
 
 `core` has no dependency on jMonkeyEngine or on `java.desktop`, so the whole rule set runs
-headless. `gradle :core:test` exercises it against the shipped maps, including a random walk of
+headless. `./gradlew :core:test` exercises it against the shipped maps, including a random walk of
 20 000 steps across five levels asserting the player never ends up on the far side of a shut door.
 
 <img src="docs/images/level-overview.png" alt="Overview of LEVEL01A" width="400" align="right">
 
-The exporter (`gradle :tools:convert`, which reads Amiga-Citadel's `Data/`) writes a readable
+The exporter (`./gradlew :tools:convert`, which reads Amiga-Citadel's `Data/`) writes a readable
 dump and an overview of every level into `build/assets/maps` — walls in white, doors in blue, switches in amber, columns in grey, items in
 green, enemies in red, the spawn as a blue square and the exit as a green one — which is how the
 decoding was checked against the game.
@@ -156,7 +176,7 @@ column-major with a 65-byte stride, and the colour index is bit-reversed into bi
 byte because the chunky-to-planar macro consumes bit 7 first. Cell values index the engine's
 sprite tables 1-based.
 
-For verification without a window in the way, `gradle :game:shot` renders one frame to
+For verification without a window in the way, `./gradlew :game:shot` renders one frame to
 `build/shots` and exits: `-Plevel=LEVEL03C`,
 `-Pscreen=title|hangar|slots|credits|map|endlevel|dead|gameover|victory|epilogue`,
 `-Pat=x,y,angle`, `-Pcheat=HOTKISS`, `-Pframe=N` to take it later (the front end advances four
@@ -167,8 +187,9 @@ VBLANKs a frame on that path). Every screenshot on this page was made that way.
 ## Packaging
 
 ```sh
-gradle :game:jpackage              # a self-contained folder in game/build/jpackage/Citadel
-gradle :game:jpackage -Ptype=msi   # a Windows installer, which needs the WiX toolset
+./gradlew :game:jpackage              # a self-contained folder in game/build/jpackage/Citadel
+./gradlew :game:packageZip            # that folder zipped for a release, in game/build/distributions
+./gradlew :game:jpackage -Ptype=msi   # a Windows installer, which needs the WiX toolset
 ```
 
 The result carries its own Java runtime and the game, but no game data: about 80 MB, most of it
@@ -176,11 +197,9 @@ the runtime. Two things keep that from being twice the size — `--add-modules` 
 JDK down to what jME actually uses, and dropping the LWJGL natives for every platform except the
 one being built for.
 
-On first start the game asks whether to download the five disk images (a zip of about 4 MB from
-amiga500archive.com), or to use a folder that already holds them. It keeps the downloaded disks
-and the save file in a per-user folder:
-`%LOCALAPPDATA%\Citadel` on Windows, `~/Library/Application Support/Citadel` on macOS,
-`~/.local/share/citadel` elsewhere. Delete that folder to start over.
+The disks go to `~/.amiga-ports/citadel/adf` (see [The disks](#the-disks)). The save file is kept
+in a per-user folder: `%LOCALAPPDATA%\Citadel` on Windows, `~/Library/Application Support/Citadel`
+on macOS, `~/.local/share/citadel` elsewhere.
 
 ## Documentation
 
@@ -206,7 +225,7 @@ This project requires original game files, such as the game's five Amiga ADF dis
 
 Users must obtain and provide their own game files from a legally authorized source. Before downloading or using this engine, users are required to confirm that they possess a legally obtained copy of the original game.
 
-On first start the game offers to download the five disk images (a zip of about 4 MB from amiga500archive.com) or to point at a folder that holds them.
+On first launch the game asks the user for their own disk images, or offers to download them: Virtual Design released Citadel, code and data, under the GNU GPL-3.0, and the official sources are at [pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Nothing is downloaded without the user's consent. Neither the repository nor the Windows package contains the game data. The screenshots in this README only illustrate the project.
 
 Eloane Studio does not host, distribute, or provide unauthorized copies of copyrighted game assets.
 
@@ -216,6 +235,8 @@ All original game names, trademarks, graphics, music, and other proprietary asse
 
 This project is an independent, unofficial implementation and is not affiliated with, endorsed by, or sponsored by the original game's developers or publishers.
 
+This project is strictly non-commercial; if a rights holder wishes it to be taken down, just open an issue or contact the author.
+
 ### Preservation
 
 The purpose of this project is to preserve the technical behavior and gameplay experience of classic video games while making them accessible on modern systems.
@@ -224,6 +245,6 @@ The engine is provided for compatibility, preservation, and educational purposes
 
 ### Credits and licence
 
-Citadel is Copyright © 1995, 2022 Virtual Design. Original code by Kane of Suspect. Java and jMonkeyEngine port by **Guillaume Monet**.
+Citadel is Copyright © 1995, 2022 Virtual Design. Original code by Kane of Suspect. Original sources: [pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Java and jMonkeyEngine port: **Guillaume Monet**, [Eloane Studio](https://studio.eloane.fr/en/). Start-up screen, disk reading and download: [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit).
 
 This package is free to copy and use for non-commercial purposes under the terms of the **GNU GPL-3.0** licence; see [LICENSE](LICENSE). It comes with absolutely no warranty of any kind.

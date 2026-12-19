@@ -2,7 +2,6 @@ package citadel.game;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -56,9 +55,9 @@ public final class Assets {
     private final Map<String, Material> cache = new HashMap<String, Material>();
     private final Map<Integer, Map<String, Sprite>> complexes = new HashMap<Integer, Map<String, Sprite>>();
 
-    public Assets(AssetManager assetManager) throws IOException {
+    public Assets(AssetManager assetManager, GameDisks disks) {
         this.assetManager = assetManager;
-        this.disks = GameDisks.open(Path.of(System.getProperty("citadel.adf", "../adf")));
+        this.disks = disks;
     }
 
     public DataSource data() {

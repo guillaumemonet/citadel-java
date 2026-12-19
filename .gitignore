@@ -5,3 +5,5 @@
 build/
 tools/out/
 .gradle/
+
+# never versioned

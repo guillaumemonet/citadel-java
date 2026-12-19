@@ -1,16 +1,6 @@
 package citadel.game;
 
-import java.nio.ByteBuffer;
-
 import citadel.core.GameState;
-
-import com.jme3.asset.AssetManager;
-import com.jme3.material.RenderState.BlendMode;
-import com.jme3.texture.Image;
-import com.jme3.texture.Texture2D;
-import com.jme3.texture.image.ColorSpace;
-import com.jme3.ui.Picture;
-import com.jme3.util.BufferUtils;
 
 /**
  * The compass needle from the COMPASS routine.
@@ -22,7 +12,7 @@ import com.jme3.util.BufferUtils;
  * needle is colour 1 of the complex's palette and everything else is the panel as drawn. So the
  * overlay is the needle alone, on nothing.
  */
-public final class Compass {
+final class Compass {
 
     private static final int W = 32;
     private static final int H = 27;
@@ -33,46 +23,28 @@ public final class Compass {
     /** Colour 1 of the complex's palette. */
     private int needleColour = 0xffffffff;
 
-    private final Picture picture;
-    private final Texture2D texture;
-    private final ByteBuffer pixels;
-    private final int[] argb = new int[W * H];
+    /** Tucked under the automap until the status panel places it. */
+    private final Layer layer = new Layer(W, H).place(Layer.SCREEN_W - W - 3, 70, W, H);
+    private final int[] argb = layer.argb();
     private int lastAngle = -1;
 
-    public Compass(AssetManager assetManager, int screenWidth, int screenHeight, float mapSide) {
-        pixels = BufferUtils.createByteBuffer(W * H * 4);
-        Image image = new Image(Image.Format.RGBA8, W, H, pixels, ColorSpace.sRGB);
-        texture = new Texture2D(image);
-        texture.setMagFilter(com.jme3.texture.Texture.MagFilter.Nearest);
-        texture.setMinFilter(com.jme3.texture.Texture.MinFilter.NearestNoMipMaps);
-
-        picture = new Picture("compass");
-        picture.setTexture(assetManager, texture, true);
-        picture.getMaterial().getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
-        float scale = 4f;
-        picture.setWidth(W * scale);
-        picture.setHeight(H * scale);
-        // tucked under the automap panel
-        picture.setPosition(screenWidth - W * scale - 12, screenHeight - mapSide - H * scale - 20);
-    }
-
-    public Picture picture() {
-        return picture;
+    Layer layer() {
+        return layer;
     }
 
     /** The complex's colour 1, which the needle is drawn in. */
-    public void setColour(int argb) {
+    void setColour(int argb) {
         needleColour = argb;
         lastAngle = -1;
     }
 
-    public void update(GameState game) {
+    void update(GameState game) {
         if (game.angle == lastAngle) {
             return;
         }
         lastAngle = game.angle;
         paint(game.angle);
-        upload();
+        layer.changed();
     }
 
     private void paint(int angle) {
@@ -107,17 +79,5 @@ public final class Compass {
                 y0 += sy;
             }
         }
-    }
-
-    private void upload() {
-        pixels.clear();
-        for (int c : argb) {
-            pixels.put((byte) ((c >> 16) & 0xff));
-            pixels.put((byte) ((c >> 8) & 0xff));
-            pixels.put((byte) (c & 0xff));
-            pixels.put((byte) ((c >>> 24) & 0xff));
-        }
-        pixels.flip();
-        texture.getImage().setUpdateNeeded();
     }
 }

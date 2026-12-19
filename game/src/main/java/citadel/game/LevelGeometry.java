@@ -10,18 +10,9 @@ import java.util.Map;
 import citadel.core.GfxLayout;
 import citadel.core.Level;
 
-import com.jme3.material.Material;
-import com.jme3.math.Vector3f;
-import com.jme3.scene.Geometry;
-import com.jme3.scene.Mesh;
-import com.jme3.scene.Node;
-import com.jme3.scene.VertexBuffer.Type;
-import com.jme3.scene.control.BillboardControl;
-import com.jme3.scene.shape.Quad;
-import com.jme3.util.BufferUtils;
-
 /**
- * Turns a {@link Level} into jMonkeyEngine geometry.
+ * Turns a {@link Level} into what {@link LevelView} draws: quads batched by picture, and
+ * camera-facing sprites.
  *
  * One grid cell is one world unit and walls are one unit tall, so the level spans 64 x 64 units
  * in the XZ plane with Y up. The engine's N/E/S/W map onto +Z/+X/-Z/-X, which follows from
@@ -33,12 +24,55 @@ import com.jme3.util.BufferUtils;
  *
  * Quads are batched by texture, which gives at most 27 wall draw calls for a whole level.
  */
-public final class LevelGeometry {
+final class LevelGeometry {
+
+    /**
+     * Quads that share a picture: x, y, z, u, v for each corner of two triangles. A door is a
+     * batch of its own, so it can slide ({@link #lift}) without touching the others; the
+     * animated wall and plaque change picture in place.
+     */
+    static final class Batch {
+        String group;
+        int index;
+        /** A blood stain or a plaque: drawn over the wall it sits on, its clear pixels skipped. */
+        final boolean decal;
+        final float[] vertices;
+        /** How far up a door has slid. */
+        float lift;
+
+        Batch(String group, int index, boolean decal, float[] vertices) {
+            this.group = group;
+            this.index = index;
+            this.decal = decal;
+            this.vertices = vertices;
+        }
+    }
+
+    /** A sprite that turns to face the camera, as the engine's scaled sprites do. */
+    static final class Billboard {
+        final String group;
+        int index;
+        final float x;
+        final float centreY;
+        final float z;
+        final float w;
+        final float h;
+
+        Billboard(String group, int index, float x, float centreY, float z, float w, float h) {
+            this.group = group;
+            this.index = index;
+            this.x = x;
+            this.centreY = centreY;
+            this.z = z;
+            this.w = w;
+            this.h = h;
+        }
+    }
 
     /** Edge of one cell, in world units. */
-    public static final float CELL = 1f;
+    static final float CELL = 1f;
     /** Wall height, in world units. */
-    public static final float WALL_H = 1f;
+    static final float WALL_H = 1f;
     /** How far a decal sits in front of the face it is drawn on, to keep it out of the z-fight. */
     private static final float DECAL_INSET = 0.002f;
 
@@ -46,41 +80,74 @@ public final class LevelGeometry {
     private final Assets assets;
     private final int complex;
 
-    public LevelGeometry(Level level, Assets assets, int complex) {
+    LevelGeometry(Level level, Assets assets, int complex) {
         this.level = level;
         this.assets = assets;
         this.complex = complex;
     }
 
-    private final Node root = new Node("level");
+    int complex() {
+        return complex;
+    }
+
+    /** A picture of the level's complex, or null. */
+    Assets.Sprite sprite(String group, int index) {
+        return assets.sprite(complex, group, index);
+    }
+
+    /** Walls, doors, floor and ceiling, then the decals: the order they are drawn in. */
+    private final List<Batch> batches = new ArrayList<Batch>();
+    /** Columns, corpses and items: everything that stands still. */
+    private final List<Billboard> fixed = new ArrayList<Billboard>();
+    /** Enemies and shots, refilled every frame. */
+    private final List<Billboard> moving = new ArrayList<Billboard>();
+    /** Bumped by every build, so the view knows to send the batches again. */
+    private int revision;
+
+    List<Batch> batches() {
+        return batches;
+    }
+
+    List<Billboard> fixed() {
+        return fixed;
+    }
+
+    List<Billboard> moving() {
+        return moving;
+    }
+
+    int revision() {
+        return revision;
+    }
+
     /** Door faces, keyed by {@link #faceKey}, animated rather than rebuilt. */
-    private final Map<Integer, Geometry> doorFaces = new HashMap<Integer, Geometry>();
+    private final Map<Integer, Batch> doorFaces = new HashMap<Integer, Batch>();
     /** The texture each door face had when shut, so a rebuild does not pick up its open value. */
     private final Map<Integer, Integer> doorTextures = new HashMap<Integer, Integer>();
 
-    public static int faceKey(int x, int y, int dir) {
+    static int faceKey(int x, int y, int dir) {
         return ((y * Level.GRID + x) << 2) | dir;
     }
 
-    public Node build() {
-        root.setName("level:" + level.name);
-        root.detachAllChildren();
+    void build() {
+        batches.clear();
+        fixed.clear();
+        moving.clear();
         doorFaces.clear();
         animatedColumns.clear();
         animatedWall = null;
         animatedPlaque = null;
         shownPhase = -1;
-        enemyViews.clear();
-        enemyNode = null;
-        projectileNode = null;
-        root.attachChild(buildWalls());
-        root.attachChild(buildFloorAndCeiling(reachableCells()));
-        root.attachChild(buildSprites());
-        return root;
+        List<Batch> decals = new ArrayList<Batch>();
+        buildWalls(decals);
+        buildFloorAndCeiling(reachableCells());
+        batches.addAll(decals);
+        buildSprites();
+        revision++;
     }
 
     /** Re-runs the whole build in place, after a trigger has changed a wall, item or column. */
-    public void rebuild() {
+    void rebuild() {
         build();
     }
 
@@ -91,18 +158,24 @@ public final class LevelGeometry {
      * equivalent and needs no new mesh. Asking per face covers the automatic channels, the
      * priority doors switches and cards queue, and doors a channel left behind open or half way.
      */
-    public void syncDoors(citadel.core.GameState game) {
-        for (Map.Entry<Integer, Geometry> e : doorFaces.entrySet()) {
+    void syncDoors(citadel.core.GameState game) {
+        for (Map.Entry<Integer, Batch> e : doorFaces.entrySet()) {
             int key = e.getKey();
             int dir = key & 3;
             int cell = key >> 2;
-            float lift = game.doorOpenFraction(cell % Level.GRID, cell / Level.GRID, dir) * WALL_H;
-            e.getValue().setLocalTranslation(0f, lift, 0f);
+            e.getValue().lift = game.doorOpenFraction(cell % Level.GRID, cell / Level.GRID, dir) * WALL_H;
         }
     }
 
-    /** Billboards for objects in flight, rebuilt each frame since they are few and short-lived. */
-    private Node projectileNode;
+    /**
+     * The enemies and the objects in flight, rebuilt each frame since they are few and
+     * short-lived.
+     */
+    void syncMoving(citadel.core.GameState game) {
+        moving.clear();
+        syncEnemies(game);
+        syncProjectiles(game);
+    }
 
     /**
      * Draws the contents of the object table.
@@ -111,21 +184,16 @@ public final class LevelGeometry {
      * one belongs to which projectile type is picked by eye rather than read off the offset table,
      * whose ordering has not been worked out; the sizes are certain, the pairing is not.
      */
-    public void syncProjectiles(citadel.core.GameState game) {
-        if (projectileNode == null) {
-            projectileNode = new Node("projectiles");
-            root.attachChild(projectileNode);
-        }
-        projectileNode.detachAllChildren();
+    private void syncProjectiles(citadel.core.GameState game) {
         for (citadel.core.Projectile p : game.projectiles()) {
             int sprite = spriteFor(p);
             if (!assets.exists(complex, "object", sprite)) {
                 continue;
             }
             float size = (p.type == citadel.core.Projectile.EXPLOSION) ? 0.5f : 0.25f;
-            addSpriteAt(projectileNode, "object", sprite,
+            addSpriteAt(moving, "object", sprite,
                     p.x / (float) Level.CELL_UNITS, p.y / (float) Level.CELL_UNITS,
-                    size, size, WALL_H / 2f, "shot");
+                    size, size, WALL_H / 2f);
         }
     }
 
@@ -141,11 +209,11 @@ public final class LevelGeometry {
     }
 
     /** Cells holding an animated column, and the billboard showing each one. */
-    private final Map<Integer, Geometry> animatedColumns = new HashMap<Integer, Geometry>();
+    private final Map<Integer, Billboard> animatedColumns = new HashMap<Integer, Billboard>();
     /** Every face using the one animated wall texture, batched into a single mesh. */
-    private Geometry animatedWall;
+    private Batch animatedWall;
     /** Likewise for the KEEP OUT sign, the one plaque sv_DoAnims touches. */
-    private Geometry animatedPlaque;
+    private Batch animatedPlaque;
     private int shownPhase = -1;
 
     /**
@@ -153,36 +221,35 @@ public final class LevelGeometry {
      * the same cell draws a different sprite. Torches gutter, screens flicker. Two frames for the
      * one animated wall, four for each animated column.
      */
-    public void syncAnimations(citadel.core.GameState game) {
+    void syncAnimations(citadel.core.GameState game) {
         int phase = game.animPhase();
         if (phase == shownPhase) {
             return;
         }
         shownPhase = phase;
 
-        for (Map.Entry<Integer, Geometry> e : animatedColumns.entrySet()) {
+        for (Map.Entry<Integer, Billboard> e : animatedColumns.entrySet()) {
             int cell = e.getKey();
             int still = GfxLayout.spriteIndexFor(
                     level.column(cell % Level.GRID, cell / Level.GRID));
             int sprite = GfxLayout.columnSprite(still, phase);
             if (assets.exists(complex, "column", sprite)) {
-                e.getValue().setMaterial(assets.material(complex, "column", sprite, true));
+                e.getValue().index = sprite;
             }
         }
         int wall = GfxLayout.wallSprite(GfxLayout.ANIMATED_WALL_SPRITE, phase);
         if (animatedWall != null && assets.exists(complex, "wall", wall)) {
-            animatedWall.setMaterial(assets.material(complex, "wall", wall, false));
+            animatedWall.index = wall;
         }
         int plaque = GfxLayout.plaqueSprite(GfxLayout.ANIMATED_PLAQUE_SPRITE, phase);
         if (animatedPlaque != null && assets.exists(complex, "blood", plaque)) {
-            animatedPlaque.setMaterial(assets.decal(complex, "blood", plaque));
+            animatedPlaque.index = plaque;
         }
     }
 
     // --------------------------------------------------------------- walls
 
-    private Node buildWalls() {
-        Node node = new Node("walls");
+    private void buildWalls(List<Batch> decals) {
         Map<Integer, QuadBatch> byTexture = new HashMap<Integer, QuadBatch>();
         QuadBatch animated = new QuadBatch();
         int animatedFaces = 0;
@@ -196,7 +263,7 @@ public final class LevelGeometry {
                     Integer remembered = doorTextures.get(key);
                     if (remembered != null) {
                         // a known door: always drawn shut, then slid open by syncDoors
-                        addDoorFace(node, x, y, d, remembered);
+                        addDoorFace(x, y, d, remembered);
                         continue;
                     }
                     if (tex < 0) {
@@ -204,7 +271,7 @@ public final class LevelGeometry {
                     }
                     if (level.doorState(x, y, d) != Level.DoorState.NONE) {
                         doorTextures.put(key, tex);
-                        addDoorFace(node, x, y, d, tex);
+                        addDoorFace(x, y, d, tex);
                         continue;
                     }
                     // dr_AddBlood: bits 6..7 of the wall byte, less one, pick one of three
@@ -250,12 +317,8 @@ public final class LevelGeometry {
 
         for (Map.Entry<Integer, QuadBatch> e : byTexture.entrySet()) {
             int tex = e.getKey();
-            Material mat = assets.exists(complex, "wall", tex)
-                    ? assets.material(complex, "wall", tex, false)
-                    : assets.material(complex, "wall", 0, false);
-            Geometry g = new Geometry("wall:" + tex, e.getValue().toMesh());
-            g.setMaterial(mat);
-            node.attachChild(g);
+            batches.add(new Batch("wall", assets.exists(complex, "wall", tex) ? tex : 0, false,
+                    e.getValue().vertices()));
         }
 
         for (Map.Entry<Integer, QuadBatch> e : byStain.entrySet()) {
@@ -263,10 +326,7 @@ public final class LevelGeometry {
             if (!assets.exists(complex, "blood", sprite)) {
                 continue;
             }
-            Geometry g = new Geometry("blood:" + sprite, e.getValue().toMesh());
-            g.setMaterial(assets.decal(complex, "blood", sprite));
-            g.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Transparent);
-            node.attachChild(g);
+            decals.add(new Batch("blood", sprite, true, e.getValue().vertices()));
         }
 
         for (Map.Entry<Integer, QuadBatch> e : byPlaque.entrySet()) {
@@ -274,34 +334,28 @@ public final class LevelGeometry {
             if (!assets.exists(complex, "blood", sprite)) {
                 continue;
             }
-            Geometry g = new Geometry("plaque:" + sprite, e.getValue().toMesh());
-            g.setMaterial(assets.decal(complex, "blood", sprite));
-            g.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Transparent);
-            node.attachChild(g);
+            Batch b = new Batch("blood", sprite, true, e.getValue().vertices());
+            decals.add(b);
             if (sprite == GfxLayout.ANIMATED_PLAQUE_SPRITE) {
-                animatedPlaque = g;
+                animatedPlaque = b;
             }
         }
 
         if (animatedFaces > 0) {
-            animatedWall = new Geometry("wall:animated", animated.toMesh());
-            animatedWall.setMaterial(assets.material(
-                    complex, "wall", GfxLayout.ANIMATED_WALL_SPRITE, false));
-            node.attachChild(animatedWall);
+            animatedWall = new Batch("wall", GfxLayout.ANIMATED_WALL_SPRITE, false,
+                    animated.vertices());
+            batches.add(animatedWall);
         }
-        return node;
     }
 
-    /** A door face gets its own geometry so it can slide without touching any batched mesh. */
-    private void addDoorFace(Node node, int x, int y, int dir, int texture) {
+    /** A door face gets its own batch so it can slide without touching any other. */
+    private void addDoorFace(int x, int y, int dir, int texture) {
         QuadBatch batch = new QuadBatch();
         addWallFace(batch, x, y, dir, level.wallMirrored(x, y, dir));
-        Geometry g = new Geometry("door:" + x + "," + y + "," + dir, batch.toMesh());
-        g.setMaterial(assets.exists(complex, "wall", texture)
-                ? assets.material(complex, "wall", texture, false)
-                : assets.material(complex, "wall", 0, false));
-        node.attachChild(g);
-        doorFaces.put(faceKey(x, y, dir), g);
+        Batch b = new Batch("wall", assets.exists(complex, "wall", texture) ? texture : 0, false,
+                batch.vertices());
+        batches.add(b);
+        doorFaces.put(faceKey(x, y, dir), b);
     }
 
     /**
@@ -360,7 +414,7 @@ public final class LevelGeometry {
 
     // ---------------------------------------------------- floor and ceiling
 
-    private Node buildFloorAndCeiling(boolean[] reachable) {
+    private void buildFloorAndCeiling(boolean[] reachable) {
         QuadBatch floor = new QuadBatch();
         QuadBatch ceiling = new QuadBatch();
         for (int y = 0; y < Level.GRID; y++) {
@@ -377,14 +431,8 @@ public final class LevelGeometry {
             }
         }
 
-        Node node = new Node("floors");
-        Geometry f = new Geometry("floor", floor.toMesh());
-        f.setMaterial(assets.material(complex, "wall", Level.FLOOR_TEXTURE, false));
-        node.attachChild(f);
-        Geometry c = new Geometry("ceiling", ceiling.toMesh());
-        c.setMaterial(assets.material(complex, "wall", Level.CEILING_TEXTURE, false));
-        node.attachChild(c);
-        return node;
+        batches.add(new Batch("wall", Level.FLOOR_TEXTURE, false, floor.vertices()));
+        batches.add(new Batch("wall", Level.CEILING_TEXTURE, false, ceiling.vertices()));
     }
 
     /**
@@ -438,35 +486,29 @@ public final class LevelGeometry {
      * Columns, items, corpses and enemies, as camera facing quads. The engine draws these as
      * scaled sprites rather than geometry, so a billboard is the faithful equivalent.
      */
-    private Node buildSprites() {
-        Node node = new Node("sprites");
+    private void buildSprites() {
         for (int y = 0; y < Level.GRID; y++) {
             for (int x = 0; x < Level.GRID; x++) {
                 int col = level.column(x, y);
                 if (col != 0) {
-                    addColumn(node, x, y, col);
+                    addColumn(x, y, col);
                 }
                 // dr_checkDEAD: the top bits of byte 5, column sprite 24 + n, always drawn down
                 int corpse = level.corpse(x, y);
                 if (corpse != 0) {
-                    addSprite(node, "column", GfxLayout.spriteIndexFor(24 + corpse),
-                            x, y, 0.6f, WALL_H / 2f, WALL_H * 0.25f, "corpse");
+                    addSprite("column", GfxLayout.spriteIndexFor(24 + corpse),
+                            x, y, 0.6f, WALL_H / 2f, WALL_H * 0.25f);
                 }
                 int item = level.item(x, y);
                 if (item != 0) {
                     // dr_checkITEM: bit 5 stands the item half a wall higher, on a table
                     float centre = level.itemRaised(x, y) ? 0.25f + WALL_H / 2f : 0.25f;
-                    addSprite(node, "item", GfxLayout.spriteIndexFor(item),
-                            x, y, 0.5f, 0.5f, centre, "item");
+                    addSprite("item", GfxLayout.spriteIndexFor(item),
+                            x, y, 0.5f, 0.5f, centre);
                 }
             }
         }
-        return node;
     }
-
-    /** Live enemies, rebuilt from the simulation each frame rather than baked into the level. */
-    private final Map<Integer, Geometry> enemyViews = new HashMap<Integer, Geometry>();
-    private Node enemyNode;
 
     /**
      * Positions one billboard per enemy still in the table and picks its frame as dr_DrawEnemy
@@ -474,18 +516,9 @@ public final class LevelGeometry {
      * counter / 4 otherwise, which is how shooting, recoil, burning and falling are animated.
      * Once one is gone its corpse is part of the level geometry instead.
      */
-    public void syncEnemies(citadel.core.GameState game) {
-        if (enemyNode == null) {
-            enemyNode = new Node("enemies");
-            root.attachChild(enemyNode);
-        }
+    private void syncEnemies(citadel.core.GameState game) {
         for (citadel.core.Enemy e : game.enemies()) {
-            Geometry g = enemyViews.get(e.slot);
             if (e.isGone()) {
-                if (g != null) {
-                    g.getParent().removeFromParent();
-                    enemyViews.remove(e.slot);
-                }
                 continue;
             }
             String group = (e.species == 0) ? "enemy1" : "enemy2";
@@ -493,35 +526,27 @@ public final class LevelGeometry {
             if (!assets.exists(complex, group, frame)) {
                 frame = 0;
             }
-            if (g == null) {
-                g = new Geometry("enemy" + e.slot, new Quad(0.5f, 0.9f));
-                g.setLocalTranslation(-0.25f, -0.45f, 0f);
-                g.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Transparent);
-                Node pivot = new Node("enemy" + e.slot);
-                pivot.attachChild(g);
-                pivot.addControl(new BillboardControl());
-                enemyNode.attachChild(pivot);
-                enemyViews.put(e.slot, g);
+            if (!assets.exists(complex, group, frame)) {
+                continue;
             }
-            g.setMaterial(assets.material(complex, group, frame, true));
-            g.getParent().setLocalTranslation(
-                    e.x / (float) Level.CELL_UNITS, 0.45f, e.y / (float) Level.CELL_UNITS);
+            moving.add(new Billboard(group, frame,
+                    e.x / (float) Level.CELL_UNITS, 0.45f, e.y / (float) Level.CELL_UNITS, 0.5f, 0.9f));
         }
     }
 
-    private void addColumn(Node node, int x, int y, int cellValue) {
+    private void addColumn(int x, int y, int cellValue) {
         int sprite = GfxLayout.spriteIndexFor(cellValue);
         GfxLayout.ColumnKind kind = GfxLayout.columnKind(cellValue);
-        Geometry g;
+        Billboard g;
         switch (kind) {
             case FULL:
-                g = addSprite(node, "column", sprite, x, y, 0.6f, WALL_H, WALL_H / 2f, "col");
+                g = addSprite("column", sprite, x, y, 0.6f, WALL_H, WALL_H / 2f);
                 break;
             case RAISED:
-                g = addSprite(node, "column", sprite, x, y, 0.6f, WALL_H / 2f, WALL_H * 0.75f, "col");
+                g = addSprite("column", sprite, x, y, 0.6f, WALL_H / 2f, WALL_H * 0.75f);
                 break;
             default:
-                g = addSprite(node, "column", sprite, x, y, 0.6f, WALL_H / 2f, WALL_H * 0.25f, "col");
+                g = addSprite("column", sprite, x, y, 0.6f, WALL_H / 2f, WALL_H * 0.25f);
                 break;
         }
         if (g != null && GfxLayout.isAnimatedColumnSprite(sprite)) {
@@ -529,37 +554,27 @@ public final class LevelGeometry {
         }
     }
 
-    private Geometry addSprite(Node node, String group, int sprite, int cx, int cy,
-                               float w, float h, float centreY, String name) {
-        return addSpriteAt(node, group, sprite, cx + 0.5f, cy + 0.5f, w, h, centreY, name);
+    private Billboard addSprite(String group, int sprite, int cx, int cy,
+                                float w, float h, float centreY) {
+        return addSpriteAt(fixed, group, sprite, cx + 0.5f, cy + 0.5f, w, h, centreY);
     }
 
-    private Geometry addSpriteAt(Node node, String group, int sprite, float wx, float wz,
-                                 float w, float h, float centreY, String name) {
+    private Billboard addSpriteAt(List<Billboard> into, String group, int sprite, float wx, float wz,
+                                  float w, float h, float centreY) {
         if (sprite < 0 || !assets.exists(complex, group, sprite)) {
             return null;
         }
-        Geometry g = new Geometry(name, new Quad(w, h));
-        g.setMaterial(assets.material(complex, group, sprite, true));
-        g.setQueueBucket(com.jme3.renderer.queue.RenderQueue.Bucket.Transparent);
-        // Quad spans (0,0)..(w,h), so shift it so the anchor is its centre.
-        Node pivot = new Node(name);
-        g.setLocalTranslation(-w / 2f, -h / 2f, 0f);
-        pivot.attachChild(g);
-        pivot.addControl(new BillboardControl());
-        pivot.setLocalTranslation(new Vector3f(wx, centreY, wz));
-        node.attachChild(pivot);
-        return g;
+        Billboard b = new Billboard(group, sprite, wx, centreY, wz, w, h);
+        into.add(b);
+        return b;
     }
 
     // ------------------------------------------------------------ batching
 
-    /** Accumulates quads into one mesh. */
+    /** Accumulates quads into one run of triangles. */
     private static final class QuadBatch {
-        private final List<Float> pos = new ArrayList<Float>();
-        private final List<Float> uv = new ArrayList<Float>();
-        private final List<Float> norm = new ArrayList<Float>();
-        private final List<Integer> idx = new ArrayList<Integer>();
+        private float[] data = new float[6 * 5 * 16];
+        private int size;
 
         /** Corners in order: top-a, top-b, bottom-b, bottom-a. */
         void addQuad(float ax, float ay, float az,
@@ -567,61 +582,30 @@ public final class LevelGeometry {
                      float cx, float cy, float cz,
                      float dx, float dy, float dz,
                      boolean mirrored) {
-            int base = pos.size() / 3;
-            push(ax, ay, az);
-            push(bx, by, bz);
-            push(cx, cy, cz);
-            push(dx, dy, dz);
-
             float u0 = mirrored ? 1f : 0f;
             float u1 = mirrored ? 0f : 1f;
-            uv.add(u0); uv.add(0f);
-            uv.add(u1); uv.add(0f);
-            uv.add(u1); uv.add(1f);
-            uv.add(u0); uv.add(1f);
-
-            // face normal from the winding used below
-            float e1x = dx - ax, e1y = dy - ay, e1z = dz - az;
-            float e2x = cx - dx, e2y = cy - dy, e2z = cz - dz;
-            float nx = e1y * e2z - e1z * e2y;
-            float ny = e1z * e2x - e1x * e2z;
-            float nz = e1x * e2y - e1y * e2x;
-            float len = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-            if (len > 0) {
-                nx /= len; ny /= len; nz /= len;
-            }
-            for (int i = 0; i < 4; i++) {
-                norm.add(nx); norm.add(ny); norm.add(nz);
-            }
-
-            idx.add(base); idx.add(base + 3); idx.add(base + 2);
-            idx.add(base); idx.add(base + 2); idx.add(base + 1);
+            // the winding jME was given, (a, d, c) and (a, c, b): front faces anticlockwise
+            put(ax, ay, az, u0, 0f);
+            put(dx, dy, dz, u0, 1f);
+            put(cx, cy, cz, u1, 1f);
+            put(ax, ay, az, u0, 0f);
+            put(cx, cy, cz, u1, 1f);
+            put(bx, by, bz, u1, 0f);
         }
 
-        private void push(float x, float y, float z) {
-            pos.add(x); pos.add(y); pos.add(z);
+        private void put(float x, float y, float z, float u, float v) {
+            if (size + 5 > data.length) {
+                data = java.util.Arrays.copyOf(data, data.length * 2);
+            }
+            data[size++] = x;
+            data[size++] = y;
+            data[size++] = z;
+            data[size++] = u;
+            data[size++] = v;
         }
 
-        Mesh toMesh() {
-            Mesh m = new Mesh();
-            m.setBuffer(Type.Position, 3, toFloats(pos));
-            m.setBuffer(Type.TexCoord, 2, toFloats(uv));
-            m.setBuffer(Type.Normal, 3, toFloats(norm));
-            int[] indices = new int[idx.size()];
-            for (int i = 0; i < indices.length; i++) {
-                indices[i] = idx.get(i);
-            }
-            m.setBuffer(Type.Index, 3, BufferUtils.createIntBuffer(indices));
-            m.updateBound();
-            return m;
-        }
-
-        private static java.nio.FloatBuffer toFloats(List<Float> src) {
-            float[] a = new float[src.size()];
-            for (int i = 0; i < a.length; i++) {
-                a[i] = src.get(i);
-            }
-            return BufferUtils.createFloatBuffer(a);
+        float[] vertices() {
+            return java.util.Arrays.copyOf(data, size);
         }
     }
 }

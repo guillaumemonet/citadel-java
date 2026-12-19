@@ -1,189 +1,174 @@
 package citadel.game;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.function.Consumer;
 
 import citadel.core.GameState;
+import citadel.core.KaneFont;
 import citadel.core.Level;
 import citadel.core.SaveGame;
 import citadel.core.Structure;
 import citadel.core.disk.GameDisks;
 
-import com.jme3.app.SimpleApplication;
-import com.jme3.app.state.ScreenshotAppState;
-import com.jme3.font.BitmapText;
-import com.jme3.input.KeyInput;
-import com.jme3.input.MouseInput;
-import com.jme3.input.controls.ActionListener;
-import com.jme3.input.controls.AnalogListener;
-import com.jme3.input.controls.KeyTrigger;
-import com.jme3.input.controls.MouseAxisTrigger;
-import com.jme3.input.controls.MouseButtonTrigger;
-import com.jme3.math.ColorRGBA;
-import com.jme3.math.FastMath;
-import com.jme3.math.Vector3f;
-import com.jme3.scene.Node;
-import com.jme3.system.AppSettings;
+import fr.eloane.kit.display.Button;
+import fr.eloane.kit.display.DisplaySettings;
+import fr.eloane.kit.display.Frame;
+import fr.eloane.kit.display.Gl;
+import fr.eloane.kit.display.GlGame;
+import fr.eloane.kit.display.Mouse;
+import fr.eloane.kit.display.Pad;
 
 /**
- * The game: the server's front end, and play.
+ * The game: the server's front end, and play, on the studio's kit.
  *
  * The original is three programs chained by a loader — an intro player, SERVER with the menus,
  * and the engine. Here {@link Server} runs SERVER's flow as a script of its own, and hands a
  * level over to this class to play; the engine's answer (finished, killed, or ESC) goes back to
  * it, as {@code do_JakiKoniec} does.
  *
- * <pre>
- *   ./gradlew :game:run                      the front end
- *   ./gradlew :game:run --args=LEVEL05B      straight into a level, then on through the campaign
- * </pre>
+ * The kit steps the game fifty times a second and draws it as often as the screen refreshes: the
+ * server's screens as a 320 by 200 picture ({@link #frame}), a level in OpenGL ({@link #render})
+ * at the resolution chosen in the Options, with the camera carried smoothly between two steps.
  *
- * Controls: the mouse turns, W/S walk, A/D strafe, left mouse or Ctrl fires, E or right mouse
- * uses the wall you are facing, 1..6 pick a weapon, 0 the bare hand, M toggles the automap, P
- * pauses, ESC leaves the level for the hangar, F5 and F9 save and load. In the menus the arrows
- * (or W/S/A/D) move and ENTER, SPACE or a mouse button picks.
+ * Input arrives as the named actions the jMonkeyEngine version had — from the keyboard through
+ * {@link #action} and {@link #typed}, from the mouse, and from a gamepad or the touch pad through
+ * {@link Pad}. Controls: the mouse turns, W/S walk, A/D strafe, left mouse or Ctrl fires, E or
+ * right mouse uses the wall you are facing, 1..6 pick a weapon, 0 the bare hand, M toggles the
+ * automap, P pauses, ESC leaves the level for the hangar, F5 and F9 save and load. In the menus
+ * the arrows (or W/S/A/D) move and ENTER, SPACE or a mouse button picks.
  */
-public final class CitadelApp extends SimpleApplication
-        implements ActionListener, AnalogListener, Server.Host {
+public final class CitadelGame implements GlGame, Server.Host {
+
+    /** The original's screen, which the server's pictures and the HUD are laid out in. */
+    public static final int WIDTH = Display.W;
+    public static final int HEIGHT = Display.H;
 
     private static final float EYE_HEIGHT = LevelGeometry.WALL_H * 0.55f;
-    private static final float MOUSE_TURN = 30f;
-    private static final float MAX_PITCH = FastMath.QUARTER_PI;
+    /** jME handed the mouse over as pixels / 1024, then multiplied: 30 to turn, 2 to pitch. */
+    private static final float MOUSE_TURN = 30f / 1024f;
+    private static final float MOUSE_PITCH = 2f / 1024f;
+    private static final float MAX_PITCH = (float) (Math.PI / 4);
 
     /** A map to go straight into, or null for the front end. */
     private final String requested;
-    /** The original floppies, which everything is read from. */
-    private final GameDisks disks;
+    private final Runnable onQuit;
+    private final Mixer mixer;
 
+    private final Assets assets;
     private Level level;
     private GameState game;
     private LevelGeometry geometry;
-    /** The world, under the root, so a level change leaves the sound nodes alone. */
-    private final Node world = new Node("world");
-    private SoundSystem sound;
-    private BitmapText hud;
-    private Automap automap;
-    private Compass compass;
-    private HeartMonitor heartMonitor;
-    private BombGauge bombGauge;
+    private final LevelView view = new LevelView();
+    private final SoundSystem sound;
+    private final Automap automap = new Automap();
+    private final Compass compass = new Compass();
+    private final HeartMonitor heartMonitor = new HeartMonitor();
+    private final BombGauge bombGauge;
     /** The original status panel, drawn over the bottom of the view. */
     private HudPanel hudPanelView;
     /** sv_Death, the blood that runs down the view before the death sequence. */
-    private BloodWipe bloodWipe;
+    private final BloodWipe bloodWipe = new BloodWipe();
     /** p_FadeColors, which takes the screen to black after it, or after leaving a level. */
-    private Fade fade;
+    private final Fade fade = new Fade();
+    /** sv_MAKE_SZUM, the static burst when a shot lands or the player walks into a wall. */
+    private final Interference interference = new Interference();
+    /** TELEPORT, the chaos-table dissolve from the view being left to the one arrived in. */
+    private Dissolve dissolve;
+    /** The weapon in hand, and ci_DrawWeapon's reveal when it changes. */
+    private WeaponDisplay weaponDisplay;
+    /** The port's readout, the things the original never showed, on a dark band at the top. */
+    private final Layer band = new Layer(1, 1).place(0, 0, Layer.SCREEN_W, 8);
+    private final Layer readout = new Layer(Layer.SCREEN_W, KaneFont.GLYPH_H)
+            .place(2, 0.75f, Layer.SCREEN_W / 2f, KaneFont.GLYPH_H / 2f);
+    private final KaneFont font;
+    private String readoutText = "";
 
     private boolean forward, back, left, right, turnLeft, turnRight;
     private float mouseTurn;
     private float pitch;
 
-    private ScreenshotAppState shots;
+    private final Display display;
+    private final Music music;
+    private final Server server;
+    private final Screens screens;
+
+    private DisplaySettings settings;
+    private Mouse mouse;
+    private Consumer<Boolean> grab = on -> { };
+    private boolean grabbed;
+    private int heldButtons;
+    private boolean mouseLeft;
+    private boolean mouseRight;
+
+    /** Work the music's worker hands back to the game thread. */
+    private final ConcurrentLinkedQueue<Runnable> later = new ConcurrentLinkedQueue<>();
+    private double stepsPerSecond = GameState.FRAMES_PER_SECOND;
+    private long lastStep = System.nanoTime();
+    /** The camera at the last two steps, x, y, z then the look vector, for smooth drawing. */
+    private final float[] cameraBefore = new float[6];
+    private final float[] cameraNow = new float[6];
+    private boolean cameraSet;
+
+    /** The verification path (-Dkit.screenshot): no input but what the properties script. */
+    private final boolean verifying = System.getProperty("kit.screenshot") != null;
     private int frame;
 
-    private Display display;
-    private Music music;
-    private Server server;
-    private Screens screens;
-
-    public CitadelApp(String requested, GameDisks disks) {
+    /**
+     * @param requested a map to go straight into, or null for the front end
+     * @param onQuit    closes the window, once the player has left from the title
+     */
+    public CitadelGame(GameDisks disks, String requested, Mixer mixer, Runnable onQuit) {
         this.requested = requested;
-        this.disks = disks;
-    }
-
-    public static void main(String[] args) {
-        // exit explicitly: once a Swing dialog has been shown, the AWT thread keeps the JVM alive
-        GameDisks disks = null;
-        try {
-            disks = Disks.launch();
-        } catch (Exception e) {
-            e.printStackTrace();
-            System.exit(1);
-        }
-        if (disks == null) {
-            System.exit(0);
-        }
-        String want = (args.length > 0) ? args[0] : null;
-        CitadelApp app = new CitadelApp(want, disks);
-
-        AppSettings settings = new AppSettings(true);
-        settings.setTitle("Citadel");
-        settings.setResolution(1280, 800);
-        settings.setVSync(true);
-        app.setSettings(settings);
-        app.setShowSettings(false);
-        app.setPauseOnLostFocus(false);
-        app.start();
-    }
-
-    @Override
-    public void simpleInitApp() {
-        assets = new Assets(assetManager, disks);
+        this.onQuit = onQuit;
+        this.mixer = mixer;
+        assets = new Assets(disks);
         String paceProperty = System.getProperty("citadel.pace");
         if (paceProperty != null) {
-            pace = Float.parseFloat(paceProperty);
+            loopPace = Float.parseFloat(paceProperty);
         }
         try {
             texts = citadel.core.TextTable.loadFrom(assets.data());
         } catch (Exception e) {
             System.out.println("no TEXT file found, using plain wording");
         }
-        rootNode.attachChild(world);
-        sound = new SoundSystem(assetManager, rootNode, assets);
-
-        viewPort.setBackgroundColor(ColorRGBA.Black);
-        cam.setFrustumPerspective(70f, (float) cam.getWidth() / cam.getHeight(), 0.01f, 200f);
-        flyCam.setEnabled(false);
-        setupInput();
-        setupHud();
-        interference = new Interference(assetManager, cam.getWidth(), cam.getHeight());
+        sound = new SoundSystem(mixer, assets);
         try {
-            dissolve = new Dissolve(assetManager,
-                    citadel.core.ChaosTable.loadFrom(assets.data()),
-                    cam.getWidth(), cam.getHeight());
-            viewPort.addProcessor(dissolve);
+            dissolve = new Dissolve(citadel.core.ChaosTable.loadFrom(assets.data()));
         } catch (Exception e) {
             System.out.println("no CHAOSTAC.DAT, teleports will cut straight over");
         }
-        automap = new Automap(assetManager, cam.getWidth(), cam.getHeight());
-        guiNode.attachChild(automap.picture());
-        compass = new Compass(assetManager, cam.getWidth(), cam.getHeight(), automap.side());
-        guiNode.attachChild(compass.picture());
         try {
-            weaponDisplay = new WeaponDisplay(assetManager, assets,
-                    citadel.core.WeaponChange.loadFrom(assets.data()));
+            weaponDisplay = new WeaponDisplay(assets, citadel.core.WeaponChange.loadFrom(assets.data()));
         } catch (Exception e) {
             System.out.println("no CHAOSTAB.DAT, weapons will appear at once");
         }
-        bloodWipe = new BloodWipe(assetManager, cam.getWidth(), cam.getHeight());
-        fade = new Fade(assetManager, cam.getWidth(), cam.getHeight());
-        heartMonitor = new HeartMonitor(assetManager);
-        guiNode.attachChild(heartMonitor.picture());
-        bombGauge = new BombGauge(assetManager, assets, 0f, 0f);
+        bombGauge = new BombGauge(assets);
         try {
-            hudPanelView = new HudPanel(assetManager, assets, 1, cam.getWidth());
-            guiNode.attachChild(hudPanelView.strip());
-            guiNode.attachChild(hudPanelView.overlay());
-            hudPanelView.place(compass.picture(),
-                    HudPanel.COMPASS_X, HudPanel.COMPASS_ROW, 32, 27);
-            hudPanelView.place(heartMonitor.picture(),
-                    HudPanel.HEART_X, HudPanel.HEART_ROW,
+            hudPanelView = new HudPanel(assets, 1);
+            HudPanel.place(compass.layer(), HudPanel.COMPASS_X, HudPanel.COMPASS_ROW, 32, 27);
+            HudPanel.place(heartMonitor.layer(), HudPanel.HEART_X, HudPanel.HEART_ROW,
                     citadel.core.Heart.WIDTH, citadel.core.Heart.HEIGHT);
-            hudPanelView.place(bombGauge.picture(),
-                    HudPanel.BOMB_X, HudPanel.BOMB_ROW,
+            HudPanel.place(bombGauge.layer(), HudPanel.BOMB_X, HudPanel.BOMB_ROW,
                     citadel.core.BombGfx.WIDTH, citadel.core.BombGfx.HEIGHT);
         } catch (Exception e) {
             System.out.println("no status panel artwork, keeping the plain readout: " + e);
         }
-        layer(automap.picture(), Z_FURNITURE);
+        band.argb()[0] = 0xb0000000;
+        band.changed();
 
-        screens = new Screens(assetManager, guiNode,
-                assetManager.loadFont("Interface/Fonts/Default.fnt"),
-                assets, cam.getWidth(), cam.getHeight());
-        display = new Display(assetManager, cam.getWidth(), cam.getHeight());
-        music = new Music(rootNode, assets.data(), this::enqueue);
+        try {
+            font = KaneFont.loadFrom(assets.data());
+        } catch (Exception e) {
+            throw new IllegalStateException("cannot read the server's font", e);
+        }
+        screens = new Screens(assets, font);
+        display = new Display();
+        music = new Music(mixer, assets.data(), later::add);
 
         String screen = System.getProperty("citadel.screen");
-        String shotDir = System.getProperty("citadel.screenshot");
         String start = screen;
         if (screen == null && requested != null) {
             String map = assets.findMap(requested);
@@ -194,24 +179,28 @@ public final class CitadelApp extends SimpleApplication
             start = "play:" + map;
         }
         try {
-            server = new Server(this, assets.data(), display,
-                    citadel.core.KaneFont.loadFrom(assets.data()),
+            server = new Server(this, assets.data(), display, font,
                     hangarView(), mapView(), assets.cover().argb, start);
         } catch (Exception e) {
             throw new IllegalStateException("cannot read the server's screens", e);
         }
         mode = Mode.FRONT;
         setHudVisible(false);
-        display.attach(guiNode);
+        display.attach();
         server.start();
+    }
 
-        if (shotDir != null) {
-            shots = new ScreenshotAppState(shotDir, screen != null ? screen
-                    : requested != null ? requested : "front", 0);
-            stateManager.attach(shots);
-            setDisplayStatView(false);
-            setDisplayFps(false);
-        }
+    /** The display settings the window shows the game with: the shape of the picture. */
+    public void settings(DisplaySettings s) {
+        settings = s;
+    }
+
+    /** The mouse, and the way to capture it while a level is played. */
+    public void mouse(Mouse m, Consumer<Boolean> grabber) {
+        mouse = m;
+        grab = grabber;
+        grabbed = false;
+        updateGrab();
     }
 
     private HangarView hangarView() throws Exception {
@@ -258,7 +247,7 @@ public final class CitadelApp extends SimpleApplication
 
     @Override
     public void quit() {
-        stop();
+        onQuit.run();
     }
 
     /**
@@ -280,7 +269,7 @@ public final class CitadelApp extends SimpleApplication
         this.training = training;
         game = new GameState(level);
         game.setTexts(texts);
-        game.setLoopHz(pace);
+        game.setLoopHz(loopPace);
         structure.toGame(game);
         game.beginLevel();
         String at = System.getProperty("citadel.at");
@@ -293,9 +282,8 @@ public final class CitadelApp extends SimpleApplication
             }
         }
         int complex = Assets.complexOf(mapName);
-        world.detachAllChildren();
         geometry = new LevelGeometry(level, assets, complex);
-        world.attachChild(geometry.build());
+        geometry.build();
         try {
             if (hudPanelView != null) {
                 hudPanelView.setComplex(complex);
@@ -318,13 +306,8 @@ public final class CitadelApp extends SimpleApplication
         display.detach();
         mode = Mode.PLAYING;
         setHudVisible(true);
-        inputManager.setCursorVisible(false);
-        mouseSettle = MOUSE_SETTLE;
-        if ("top".equals(System.getProperty("citadel.cam"))) {
-            topDownCamera();
-        } else {
-            syncCamera();
-        }
+        cameraSet = false;
+        syncCamera();
         System.out.println("loaded " + level + "  (complex " + complex + ")");
     }
 
@@ -339,137 +322,23 @@ public final class CitadelApp extends SimpleApplication
         }
         fade.clear();
         bloodWipe.clear();
-        interference.update(guiNode, false, 0);
+        interference.update(false, 0);
+        sound.stop();
         mode = Mode.FRONT;
         setHudVisible(false);
         screens.hide();
         display.black();
-        display.attach(guiNode);
-        inputManager.setCursorVisible(true);
+        display.attach();
         server.levelEnded(r, slot);
     }
 
     // --------------------------------------------------------------- input
 
     /**
-     * CheckCodes watches every key the player presses, so the cheats need the raw stream rather
-     * than the named actions. The engine stores movement keys in the same ring, which is why the
-     * overlap with W, A, S, D and E does not matter. The front end counts keys held for the
-     * scrollers, which stop while one is down.
+     * A key as the jME version named them: fwd, back, left, right, turnL, turnR, use, space,
+     * fire, map, pause, escape, save, load, confirm, slower, faster, weapon0 to weapon9.
      */
-    private void setupRawKeys() {
-        inputManager.addRawInputListener(new com.jme3.input.RawInputListener() {
-            @Override
-            public void onKeyEvent(com.jme3.input.event.KeyInputEvent evt) {
-                if (evt.isRepeating()) {
-                    return;
-                }
-                if (mode == Mode.FRONT && server != null) {
-                    FrontScript.Input in = server.input;
-                    if (evt.isPressed()) {
-                        in.keysHeld++;
-                        in.key = true;
-                    } else {
-                        in.keysHeld = Math.max(0, in.keysHeld - 1);
-                    }
-                    return;
-                }
-                if (mode != Mode.PLAYING || !evt.isPressed() || paused) {
-                    return;
-                }
-                char c = evt.getKeyChar();
-                if (c == 0 || game == null) {
-                    return;
-                }
-                // cc_z: Z turns the interference burst on and off, as in the original
-                if (c == 'z' || c == 'Z') {
-                    game.toggleSzum();
-                }
-                game.typeLetter(c);
-            }
-
-            @Override
-            public void beginInput() {
-            }
-
-            @Override
-            public void endInput() {
-            }
-
-            @Override
-            public void onJoyAxisEvent(com.jme3.input.event.JoyAxisEvent evt) {
-            }
-
-            @Override
-            public void onJoyButtonEvent(com.jme3.input.event.JoyButtonEvent evt) {
-            }
-
-            @Override
-            public void onMouseMotionEvent(com.jme3.input.event.MouseMotionEvent evt) {
-            }
-
-            @Override
-            public void onMouseButtonEvent(com.jme3.input.event.MouseButtonEvent evt) {
-            }
-
-            @Override
-            public void onTouchEvent(com.jme3.input.event.TouchEvent evt) {
-            }
-        });
-    }
-
-    private void setupInput() {
-        // ESC is the game's own: out of a level, or a fire key in the menus
-        if (inputManager.hasMapping(INPUT_MAPPING_EXIT)) {
-            inputManager.deleteMapping(INPUT_MAPPING_EXIT);
-        }
-        inputManager.setCursorVisible(false);
-        setupRawKeys();
-        inputManager.addMapping("fwd", new KeyTrigger(KeyInput.KEY_W), new KeyTrigger(KeyInput.KEY_UP));
-        inputManager.addMapping("back", new KeyTrigger(KeyInput.KEY_S), new KeyTrigger(KeyInput.KEY_DOWN));
-        inputManager.addMapping("left", new KeyTrigger(KeyInput.KEY_A));
-        inputManager.addMapping("right", new KeyTrigger(KeyInput.KEY_D));
-        inputManager.addMapping("turnL", new KeyTrigger(KeyInput.KEY_LEFT));
-        inputManager.addMapping("turnR", new KeyTrigger(KeyInput.KEY_RIGHT));
-        inputManager.addMapping("use", new KeyTrigger(KeyInput.KEY_E),
-                new MouseButtonTrigger(MouseInput.BUTTON_RIGHT));
-        inputManager.addMapping("space", new KeyTrigger(KeyInput.KEY_SPACE));
-        inputManager.addMapping("fire", new KeyTrigger(KeyInput.KEY_LCONTROL),
-                new MouseButtonTrigger(MouseInput.BUTTON_LEFT));
-        inputManager.addMapping("map", new KeyTrigger(KeyInput.KEY_M), new KeyTrigger(KeyInput.KEY_TAB));
-        inputManager.addMapping("pause", new KeyTrigger(KeyInput.KEY_P));
-        inputManager.addMapping("escape", new KeyTrigger(KeyInput.KEY_ESCAPE));
-        inputManager.addMapping("save", new KeyTrigger(KeyInput.KEY_F5));
-        inputManager.addMapping("load", new KeyTrigger(KeyInput.KEY_F9));
-        inputManager.addMapping("confirm", new KeyTrigger(KeyInput.KEY_RETURN),
-                new KeyTrigger(KeyInput.KEY_NUMPADENTER));
-        inputManager.addMapping("slower", new KeyTrigger(KeyInput.KEY_MINUS),
-                new KeyTrigger(KeyInput.KEY_SUBTRACT));
-        inputManager.addMapping("faster", new KeyTrigger(KeyInput.KEY_EQUALS),
-                new KeyTrigger(KeyInput.KEY_ADD));
-        inputManager.addListener(this,
-                "fwd", "back", "left", "right", "turnL", "turnR", "use", "space", "fire", "map",
-                "pause", "escape", "save", "load", "confirm", "slower", "faster");
-
-        // 1..6 select a weapon, 7..9 the red, green and blue cards, 0 goes back to the bare
-        // hand, as F1..F0 do in the original.
-        int[] keys = {KeyInput.KEY_0, KeyInput.KEY_1, KeyInput.KEY_2, KeyInput.KEY_3,
-                KeyInput.KEY_4, KeyInput.KEY_5, KeyInput.KEY_6, KeyInput.KEY_7,
-                KeyInput.KEY_8, KeyInput.KEY_9};
-        for (int i = 0; i < keys.length; i++) {
-            inputManager.addMapping("weapon" + i, new KeyTrigger(keys[i]));
-            inputManager.addListener(this, "weapon" + i);
-        }
-
-        inputManager.addMapping("mouseL", new MouseAxisTrigger(MouseInput.AXIS_X, true));
-        inputManager.addMapping("mouseR", new MouseAxisTrigger(MouseInput.AXIS_X, false));
-        inputManager.addMapping("mouseU", new MouseAxisTrigger(MouseInput.AXIS_Y, false));
-        inputManager.addMapping("mouseD", new MouseAxisTrigger(MouseInput.AXIS_Y, true));
-        inputManager.addListener(this, "mouseL", "mouseR", "mouseU", "mouseD");
-    }
-
-    @Override
-    public void onAction(String name, boolean pressed, float tpf) {
+    public void action(String name, boolean pressed) {
         if (mode == Mode.FRONT) {
             serveFrontKey(name, pressed);
             return;
@@ -480,7 +349,7 @@ public final class CitadelApp extends SimpleApplication
             }
             return;
         }
-        if (exit != Exit.NONE || game.isPlayerDead()) {
+        if (game == null || exit != Exit.NONE || game.isPlayerDead()) {
             return;                                 // tst sv_EndLevel / bmi cc_NoKey
         }
         if ("pause".equals(name) && pressed) {
@@ -527,11 +396,54 @@ public final class CitadelApp extends SimpleApplication
             if (pressed && game.inventory.current != MACHINEGUN) {
                 game.fire();
             }
+        } else if ("nextWeapon".equals(name) && pressed) {
+            nextWeapon();
         } else if (name.startsWith("weapon") && pressed) {
             int slot = name.charAt(name.length() - 1) - '0';
             // ci_NewWeapon refuses silently
             game.inventory.select(slot);
         }
+    }
+
+    /** A gamepad's or the touch pad's way through the guns: the next one held, round to the hand. */
+    private void nextWeapon() {
+        int from = game.inventory.current;
+        for (int i = 1; i <= 6; i++) {
+            int slot = (from + i) % 7;
+            game.inventory.select(slot);
+            if (game.inventory.current != from) {
+                return;
+            }
+        }
+    }
+
+    /**
+     * CheckCodes watches every key the player presses, so the cheats need the raw stream rather
+     * than the named actions. The engine stores movement keys in the same ring, which is why the
+     * overlap with W, A, S, D and E does not matter. The front end counts keys held for the
+     * scrollers, which stop while one is down.
+     *
+     * @param letter the key's letter, or 0 for a key that has none
+     */
+    public void typed(char letter, boolean pressed) {
+        if (mode == Mode.FRONT) {
+            FrontScript.Input in = server.input;
+            if (pressed) {
+                in.keysHeld++;
+                in.key = true;
+            } else {
+                in.keysHeld = Math.max(0, in.keysHeld - 1);
+            }
+            return;
+        }
+        if (mode != Mode.PLAYING || !pressed || paused || letter == 0 || game == null) {
+            return;
+        }
+        // cc_z: Z turns the interference burst on and off, as in the original
+        if (letter == 'z' || letter == 'Z') {
+            game.toggleSzum();
+        }
+        game.typeLetter(letter);
     }
 
     /**
@@ -540,8 +452,8 @@ public final class CitadelApp extends SimpleApplication
      */
     private void serveFrontKey(String name, boolean pressed) {
         FrontScript.Input in = server.input;
-        boolean mouse = "fire".equals(name) || "use".equals(name);
-        if (mouse) {
+        boolean mouseLike = "fire".equals(name) || "use".equals(name);
+        if (mouseLike) {
             in.buttonHeld = pressed;
         }
         if ("space".equals(name)) {
@@ -551,7 +463,7 @@ public final class CitadelApp extends SimpleApplication
             return;
         }
         if ("escape".equals(name) && server.onTitle) {
-            stop();                                 // the port's way out of the game
+            quit();                                 // the port's way out of the game
             return;
         }
         switch (name) {
@@ -574,6 +486,57 @@ public final class CitadelApp extends SimpleApplication
         }
     }
 
+    /** What each button of a gamepad or of the touch pad does. */
+    private static final Object[][] PAD = {
+            {Button.UP, "fwd"}, {Button.DOWN, "back"}, {Button.LEFT, "turnL"}, {Button.RIGHT, "turnR"},
+            {Button.L, "left"}, {Button.R, "right"}, {Button.FIRE, "fire"}, {Button.FIRE2, "use"},
+            {Button.X, "nextWeapon"}, {Button.Y, "map"}, {Button.START, "escape"}, {Button.SELECT, "pause"},
+    };
+
+    private void padActions(Pad pad) {
+        for (Object[] p : PAD) {
+            Button b = (Button) p[0];
+            boolean now = pad.held(b);
+            boolean was = (heldButtons & b.bit()) != 0;
+            if (now != was) {
+                heldButtons ^= b.bit();
+                action((String) p[1], now);
+            }
+        }
+    }
+
+    /** The mouse's buttons are fire and use, as jME mapped them; its motion turns and pitches. */
+    private void mouseActions() {
+        if (mouse == null) {
+            return;
+        }
+        boolean l = mouse.held(Mouse.LEFT);
+        boolean r = mouse.held(Mouse.RIGHT);
+        if (l != mouseLeft) {
+            mouseLeft = l;
+            action("fire", l);
+        }
+        if (r != mouseRight) {
+            mouseRight = r;
+            action("use", r);
+        }
+        double[] d = mouse.takeMotion();
+        if (mode != Mode.PLAYING || paused || !mouse.captured()) {
+            return;
+        }
+        mouseTurn += (float) d[0] * MOUSE_TURN;
+        // the window's y grows downwards: moving the mouse up looks up
+        pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, pitch - (float) d[1] * MOUSE_PITCH));
+    }
+
+    private void updateGrab() {
+        boolean want = mode == Mode.PLAYING && !verifying;
+        if (want != grabbed) {
+            grabbed = want;
+            grab.accept(want);
+        }
+    }
+
     /**
      * The machinegun keeps firing while the button is held; every other weapon needs the trigger
      * released, which is what the cc_RequestTab dance in Check_RMB amounts to.
@@ -581,7 +544,6 @@ public final class CitadelApp extends SimpleApplication
     private boolean firing;
     private static final int MACHINEGUN = 3;
 
-    private Assets assets;
     private String currentMap;
     /** STRUCTURE, which the level writes back into when it is over. */
     private Structure levelStructure;
@@ -591,7 +553,7 @@ public final class CitadelApp extends SimpleApplication
 
     private citadel.core.TextTable texts;
 
-    /** What the application is doing: the server's screens, play, or the quick save picker. */
+    /** What the game is doing: the server's screens, play, or the quick save picker. */
     private enum Mode { FRONT, PLAYING, SLOTS }
 
     private Mode mode = Mode.FRONT;
@@ -612,7 +574,6 @@ public final class CitadelApp extends SimpleApplication
         slotIndex = 0;
         mode = Mode.SLOTS;
         setHudVisible(false);
-        inputManager.setCursorVisible(true);
         paintSlots();
     }
 
@@ -630,9 +591,9 @@ public final class CitadelApp extends SimpleApplication
 
     private void paintSlots() {
         SaveGame save = slots();
-        List<String> lines = new java.util.ArrayList<String>();
+        List<String> lines = new ArrayList<String>();
         for (int i = 0; i < SaveGame.SLOT_COUNT; i++) {
-            lines.add(String.format("%d.  %s", i + 1, save.isEmpty(i) ? "- free -" : save.name(i)));
+            lines.add(String.format("%d %s", i + 1, save.isEmpty(i) ? "- free -" : save.name(i).trim()));
         }
         screens.showList(slotSave ? "SAVE GAME" : "LOAD GAME", lines, slotIndex,
                 "W/S or arrows to choose    ENTER to confirm    ESC to go back");
@@ -647,7 +608,7 @@ public final class CitadelApp extends SimpleApplication
             paintSlots();
         } else if ("escape".equals(name) || "use".equals(name)) {
             backToPlay();
-        } else if ("confirm".equals(name)) {
+        } else if ("confirm".equals(name) || "fire".equals(name)) {
             SaveGame save = slots();
             if (slotSave) {
                 Structure s = levelStart.copy();
@@ -671,45 +632,55 @@ public final class CitadelApp extends SimpleApplication
         screens.hide();
         mode = Mode.PLAYING;
         setHudVisible(true);
-        inputManager.setCursorVisible(false);
-        mouseSettle = MOUSE_SETTLE;
     }
 
     /** The in-game overlays only belong on screen while the world is up. */
     private void setHudVisible(boolean visible) {
-        com.jme3.scene.Spatial.CullHint hint = visible
-                ? com.jme3.scene.Spatial.CullHint.Never
-                : com.jme3.scene.Spatial.CullHint.Always;
-        world.setCullHint(visible ? com.jme3.scene.Spatial.CullHint.Inherit : hint);
-        if (hud != null) {
-            hud.setCullHint(hint);
-        }
-        if (hudPanel != null) {
-            hudPanel.setCullHint(hint);
-        }
+        hudVisible = visible;
         if (hudPanelView != null) {
-            hudPanelView.strip().setCullHint(hint);
-            hudPanelView.overlay().setCullHint(hint);
+            hudPanelView.strip().visible = visible;
+            hudPanelView.overlay().visible = visible;
         }
-        if (weaponDisplay != null && weaponDisplay.picture() != null) {
-            weaponDisplay.picture().setCullHint(hint);
-        }
-        if (heartMonitor != null) {
-            heartMonitor.picture().setCullHint(hint);
-        }
-        if (bombGauge != null) {
-            bombGauge.picture().setCullHint(hint);
-        }
-        if (compass != null) {
-            compass.picture().setCullHint(hint);
-        }
-        if (automap != null && (!visible || automap.isVisible())) {
-            automap.picture().setCullHint(hint);
+        band.visible = visible;
+        readout.visible = visible;
+        heartMonitor.layer().visible = visible;
+        compass.layer().visible = visible;
+        refreshHudPictures();
+    }
+
+    private boolean hudVisible;
+
+    /** The layers whose showing depends on more than the HUD being up. */
+    private void refreshHudPictures() {
+        automap.layer().visible = hudVisible && automap.isVisible();
+        bombGauge.layer().visible = hudVisible && bombGauge.hasPicture();
+        if (weaponDisplay != null && weaponDisplay.layer() != null) {
+            weaponDisplay.layer().visible = hudVisible && weaponDisplay.hasPicture();
         }
     }
 
-    private String textOr(int index, String fallback) {
-        return (texts != null && !texts.get(index).isEmpty()) ? texts.get(index) : fallback;
+    /** Bottom to top, as the engine draws them: the view's effects, the panel, its furniture, text. */
+    private List<Layer> layers() {
+        List<Layer> out = new ArrayList<>();
+        out.add(interference.layer());
+        if (hudPanelView != null) {
+            out.add(hudPanelView.strip());
+        }
+        out.add(automap.layer());
+        out.add(compass.layer());
+        out.add(heartMonitor.layer());
+        out.add(bombGauge.layer());
+        if (weaponDisplay != null) {
+            out.add(weaponDisplay.layer());
+        }
+        out.add(band);
+        if (hudPanelView != null) {
+            out.add(hudPanelView.overlay());
+        }
+        out.add(readout);
+        out.add(bloodWipe.layer());
+        out.add(fade.layer());
+        return out;
     }
 
     // ---------------------------------------------------------------- pause
@@ -732,6 +703,7 @@ public final class CitadelApp extends SimpleApplication
         if (automap.isVisible() != game.isMapOn()) {
             automap.toggle();
         }
+        refreshHudPictures();
         releaseControls();
     }
 
@@ -749,38 +721,57 @@ public final class CitadelApp extends SimpleApplication
      */
     private void setPace(float hz) {
         game.setLoopHz(hz);
-        pace = game.loopHz();
-        game.note(String.format("pace %.0f loops/s", pace));
+        loopPace = game.loopHz();
+        game.note(String.format("pace %.0f loops/s", loopPace));
     }
 
-    private float pace = GameState.DEFAULT_LOOP_HZ;
+    private float loopPace = GameState.DEFAULT_LOOP_HZ;
 
-    private void serveAutoFire() {
-        game.holdTrigger(firing);
-    }
-
-    /**
-     * Frames to ignore the mouse for after the cursor is hidden. Hiding it warps the pointer to
-     * the middle of the window, and that warp arrives as one enormous relative delta - enough to
-     * drive the pitch straight to its clamp, so the game starts looking at the floor.
-     */
-    private static final int MOUSE_SETTLE = 3;
-    private int mouseSettle;
+    // -------------------------------------------------------------- the kit
 
     @Override
-    public void onAnalog(String name, float value, float tpf) {
-        if (mode != Mode.PLAYING || mouseSettle > 0 || paused) {
-            return;
+    public void pace(double steps) {
+        stepsPerSecond = steps;
+    }
+
+    @Override
+    public void glInit(Gl gl) {
+        view.glInit(gl);
+    }
+
+    @Override
+    public boolean scene() {
+        return mode == Mode.PLAYING && geometry != null;
+    }
+
+    @Override
+    public Frame frame() {
+        if (mode == Mode.SLOTS && screens.isShowing()) {
+            return screens.frame();
         }
-        if ("mouseL".equals(name)) {
-            mouseTurn -= value * MOUSE_TURN;
-        } else if ("mouseR".equals(name)) {
-            mouseTurn += value * MOUSE_TURN;
-        } else if ("mouseU".equals(name)) {
-            pitch = Math.min(MAX_PITCH, pitch + value * 2f);
-        } else if ("mouseD".equals(name)) {
-            pitch = Math.max(-MAX_PITCH, pitch - value * 2f);
+        display.upload();
+        return display.frame();
+    }
+
+    @Override
+    public void render(Gl gl, int width, int height, DisplaySettings.Render3D resolution) {
+        double t = Math.min(1, Math.max(0, (System.nanoTime() - lastStep) / 1e9 * stepsPerSecond));
+        float[] eye = new float[3];
+        float[] look = new float[3];
+        for (int i = 0; i < 3; i++) {
+            eye[i] = (float) (cameraBefore[i] + (cameraNow[i] - cameraBefore[i]) * t);
+            look[i] = (float) (cameraBefore[3 + i] + (cameraNow[3 + i] - cameraBefore[3 + i]) * t);
         }
+        float aspect = settings != null && settings.aspect() == DisplaySettings.Aspect.TV
+                ? 4f / 3f : WIDTH / (float) HEIGHT;
+        view.render(gl, width, height, geometry, eye, look, aspect, dissolve, layers());
+    }
+
+    @Override
+    public void close() {
+        music.stop();
+        sound.stop();
+        mixer.stopAll();
     }
 
     // -------------------------------------------------------------- update
@@ -789,10 +780,24 @@ public final class CitadelApp extends SimpleApplication
     private float vblanks;
 
     @Override
-    public void simpleUpdate(float tpf) {
-        if (shots != null) {
-            serveShot();
+    public void step(Pad pad) {
+        lastStep = System.nanoTime();
+        float tpf = (float) (1 / stepsPerSecond);
+        for (Runnable r; (r = later.poll()) != null; ) {
+            r.run();
         }
+        if (!verifying) {
+            padActions(pad);
+            mouseActions();
+        }
+        if (verifying) {
+            serveVerification();
+        }
+        update(tpf);
+        updateGrab();
+    }
+
+    private void update(float tpf) {
         if (mode == Mode.FRONT) {
             serveFront(tpf);
             return;
@@ -802,13 +807,13 @@ public final class CitadelApp extends SimpleApplication
         }
         if (paused) {
             game.update(0f, 0f, 0f, Math.min(tpf, 0.1f));   // only the level clock runs
-            updateHud();
+            updateHud(tpf);
             return;
         }
 
         float fwd = (forward ? 1f : 0f) - (back ? 1f : 0f);
         float strafe = (right ? 1f : 0f) - (left ? 1f : 0f);
-        // The engine's plane is (X, Y) with Y north; jME's is (X, Z) with Z coming towards the
+        // The engine's plane is (X, Y) with Y north; OpenGL's is (X, Z) with Z coming towards the
         // viewer, which is its mirror image. So an angle that sweeps clockwise in the engine
         // sweeps anticlockwise on screen, and the turn input is negated here — at the boundary,
         // where the handedness actually changes — rather than in the rules, which are tested
@@ -816,12 +821,12 @@ public final class CitadelApp extends SimpleApplication
         float turn = -((turnRight ? 1f : 0f) - (turnLeft ? 1f : 0f) + mouseTurn);
         mouseTurn = 0f;
 
-        if (shots != null && System.getProperty("citadel.walk") == null) {
+        if (verifying && System.getProperty("citadel.walk") == null) {
             fwd = strafe = turn = 0f;   // no input on the verification path
         }
 
         if (exit == Exit.NONE) {
-            serveAutoFire();
+            game.holdTrigger(firing);
             game.update(fwd, strafe, turn, Math.min(tpf, 0.1f));
         }
 
@@ -842,40 +847,35 @@ public final class CitadelApp extends SimpleApplication
         }
         geometry.syncAnimations(game);
         geometry.syncDoors(game);
-        geometry.syncEnemies(game);
-        geometry.syncProjectiles(game);
+        geometry.syncMoving(game);
         automap.update(game);
         compass.update(game);
         heartMonitor.update(game);
-        bombGauge.update(guiNode, game, Assets.complexOf(currentMap));
-        interference.update(guiNode, game.szumActive(), game.szumFrame());
+        bombGauge.update(game, Assets.complexOf(currentMap));
+        interference.update(game.szumActive(), game.szumFrame());
         if (weaponDisplay != null) {
-            weaponDisplay.sync(guiNode, game, Assets.complexOf(currentMap));
+            weaponDisplay.sync(game, Assets.complexOf(currentMap));
             weaponDisplay.update(tpf);
-            if (hudPanelView != null && weaponDisplay.picture() != null) {
-                hudPanelView.place(weaponDisplay.picture(),
-                        HudPanel.WEAPON_X, HudPanel.WEAPON_ROW, 32, 27);
+            if (hudPanelView != null && weaponDisplay.layer() != null) {
+                HudPanel.place(weaponDisplay.layer(), HudPanel.WEAPON_X, HudPanel.WEAPON_ROW, 32, 27);
             }
         }
+        refreshHudPictures();
         sound.serve(game);
         if (exit == Exit.NONE) {
             serveTeleport(tpf);
         }
-        if (!holdingCamera && !"top".equals(System.getProperty("citadel.cam"))) {
+        if (!holdingCamera) {
             syncCamera();
         }
-        if (mouseSettle > 0) {
-            mouseSettle--;
-        }
-        lastTpf = tpf;
-        updateHud();
+        updateHud(tpf);
     }
 
     /** The server's script, one VBLANK at a time, and whatever it asked of this thread. */
     private void serveFront(float tpf) {
         int owed;
-        if (shots != null) {
-            owed = Integer.getInteger("citadel.vblanks", 4);
+        if (verifying) {
+            owed = Integer.getInteger("citadel.vblanks", 1);
         } else {
             vblanks += tpf * GameState.FRAMES_PER_SECOND;
             owed = (int) Math.min(vblanks, 6f);
@@ -888,16 +888,18 @@ public final class CitadelApp extends SimpleApplication
             }
         }
         if (server.isFinished()) {
-            stop();
+            quit();
         }
-        display.upload();
     }
 
-    /** The verification path: render a few frames, save one, and quit whatever the mode. */
-    private void serveShot() {
+    /**
+     * The verification path, driven by properties since it has no player: -Dcitadel.cheat types a
+     * code, -Dcitadel.hurt=999 kills the player so the death can be looked at, -Dcitadel.walk=N
+     * walks forward for N steps, -Dcitadel.screen=gameover presses fire once zabity is up. The
+     * kit takes the picture (-Dkit.screenshot, -Dkit.screenshot.after).
+     */
+    private void serveVerification() {
         frame++;
-        // -Pcheat=ALIBABA types a code on the verification path, since the shot harness sends
-        // no keys of its own; -Phurt=999 kills the player, so the death can be looked at
         String cheat = System.getProperty("citadel.cheat");
         if (cheat != null && frame == 3 && mode == Mode.PLAYING) {
             for (char ch : cheat.toCharArray()) {
@@ -910,16 +912,8 @@ public final class CitadelApp extends SimpleApplication
         }
         String walk = System.getProperty("citadel.walk");
         forward = walk != null && frame < Integer.parseInt(walk);
-        // -Pscreen=gameover presses fire once zabity is up, to get past it
-        if ("gameover".equals(System.getProperty("citadel.screen")) && frame == 16) {
+        if ("gameover".equals(System.getProperty("citadel.screen")) && frame == 64) {
             server.input.fire = true;
-        }
-        // -Pframe=N moves the shot later, which is how a transition gets caught mid-flight
-        int shotAt = Integer.getInteger("citadel.frame", 20);
-        if (frame == shotAt) {
-            shots.takeScreenshot();
-        } else if (frame > shotAt + 5) {
-            stop();
         }
     }
 
@@ -941,20 +935,20 @@ public final class CitadelApp extends SimpleApplication
                     dissolve.arm();
                     exit = Exit.CAPTURE;
                 } else {
-                    fade.start(guiNode);
+                    fade.start();
                     exit = Exit.FADE;
                 }
             }
             case CAPTURE -> {
                 if (dissolve.isCaptured()) {
-                    dissolve.startIntoBlack(guiNode);
+                    dissolve.startIntoBlack();
                     exit = Exit.DISSOLVE;
                 }
             }
             case DISSOLVE -> {
                 dissolve.update(tpf);
                 if (!dissolve.isRunning()) {
-                    fade.start(guiNode);
+                    fade.start();
                     exit = Exit.FADE;
                 }
             }
@@ -968,8 +962,15 @@ public final class CitadelApp extends SimpleApplication
     }
 
     /**
-     * TELEPORT: keep the old view on screen for one frame so it can be read back, then dissolve
-     * it away over the new one.
+     * True from a teleport landing until the view has kept the frame it was showing: the camera
+     * stays where it was meanwhile, so the frame held is the old view.
+     */
+    private boolean holdingCamera;
+    private int holdSteps;
+
+    /**
+     * TELEPORT: keep the old view on screen until it has been drawn once more and kept, then
+     * dissolve it away over the new one.
      */
     private void serveTeleport(float tpf) {
         if (dissolve == null) {
@@ -977,12 +978,14 @@ public final class CitadelApp extends SimpleApplication
         }
         dissolve.update(tpf);
         if (holdingCamera) {
-            holdingCamera = false;
-            if (dissolve.isCaptured()) {
-                dissolve.start(guiNode);
+            if (dissolve.isCaptured() || ++holdSteps > 10) {
+                holdingCamera = false;
+                dissolve.start();
+                cameraSet = false;          // the view jumps: no sliding across the level
             }
         } else if (game.consumeTeleported()) {
             holdingCamera = true;
+            holdSteps = 0;
             dissolve.arm();
         }
     }
@@ -995,14 +998,31 @@ public final class CitadelApp extends SimpleApplication
      * so facing north or south felt fine and facing east or west walked you backwards.
      */
     private void syncCamera() {
-        float scale = LevelGeometry.CELL / Level.CELL_UNITS;
-        cam.setLocation(new Vector3f(game.posX * scale, EYE_HEIGHT, game.posY * scale));
-        float flat = FastMath.cos(pitch);
-        Vector3f look = new Vector3f(
-                (float) GameState.forwardX(game.angle) * flat,
-                FastMath.sin(pitch),
-                (float) GameState.forwardY(game.angle) * flat);
-        cam.lookAtDirection(look, Vector3f.UNIT_Y);
+        System.arraycopy(cameraNow, 0, cameraBefore, 0, 6);
+        if ("top".equals(System.getProperty("citadel.cam"))) {
+            float mid = Level.GRID * LevelGeometry.CELL / 2f;
+            set(cameraNow, mid, 70f, mid, 0f, -1f, 0.0001f);
+        } else {
+            float scale = LevelGeometry.CELL / Level.CELL_UNITS;
+            float flat = (float) Math.cos(pitch);
+            set(cameraNow, game.posX * scale, EYE_HEIGHT, game.posY * scale,
+                    (float) GameState.forwardX(game.angle) * flat,
+                    (float) Math.sin(pitch),
+                    (float) GameState.forwardY(game.angle) * flat);
+        }
+        if (!cameraSet) {
+            System.arraycopy(cameraNow, 0, cameraBefore, 0, 6);
+            cameraSet = true;
+        }
+    }
+
+    private static void set(float[] c, float x, float y, float z, float lx, float ly, float lz) {
+        c[0] = x;
+        c[1] = y;
+        c[2] = z;
+        c[3] = lx;
+        c[4] = ly;
+        c[5] = lz;
     }
 
     /**
@@ -1014,14 +1034,14 @@ public final class CitadelApp extends SimpleApplication
      */
     private void serveDying(float tpf) {
         if (!bloodWipe.isRunning() && !bloodWipe.isDone()) {
-            bloodWipe.start(guiNode);
+            bloodWipe.start();
         }
         bloodWipe.update(tpf);
         if (!bloodWipe.isDone()) {
             return;
         }
         if (!fade.isRunning() && !fade.isDone()) {
-            fade.start(guiNode);
+            fade.start();
         }
         fade.update(tpf);
         if (fade.isDone()) {
@@ -1029,108 +1049,58 @@ public final class CitadelApp extends SimpleApplication
         }
     }
 
-    private void topDownCamera() {
-        float mid = Level.GRID * LevelGeometry.CELL / 2f;
-        cam.setLocation(new Vector3f(mid, 70f, mid));
-        cam.lookAtDirection(new Vector3f(0f, -1f, 0.0001f), Vector3f.UNIT_Y);
-        cam.setFrustumPerspective(60f, (float) cam.getWidth() / cam.getHeight(), 1f, 300f);
-    }
-
     // ----------------------------------------------------------------- hud
-
-    /** sv_MAKE_SZUM, the static burst when a shot lands or the player walks into a wall. */
-    private Interference interference;
-
-    /** TELEPORT, the chaos-table dissolve from the view being left to the one arrived in. */
-    private Dissolve dissolve;
-    /**
-     * True for the single frame between a teleport landing and the camera following it. The old
-     * view has to still be on screen when the framebuffer is read, so the camera waits one frame.
-     */
-    private boolean holdingCamera;
-
-    /**
-     * Layers in the gui bucket, bottom to top. They have to be whole numbers apart: jME's
-     * GuiComparator subtracts the two Z values and casts the result to int, so anything closer
-     * together than 1 compares equal and the order falls back on whatever was attached first.
-     *
-     * The order follows the engine's own: the TELEPORT dissolve and sv_MAKE_SZUM paint the view
-     * buffer, then COMPASS, UpdateMap and the readout are drawn over the result. The server's
-     * screen covers everything.
-     */
-    static final float Z_DISSOLVE = 1f;
-    static final float Z_INTERFERENCE = 2f;
-    /** The status panel artwork, which the widgets sit in. */
-    static final float Z_PANEL = 3f;
-    static final float Z_FURNITURE = 4f;
-    static final float Z_TEXT = 5f;
-    static final float Z_DISPLAY = 10f;
-
-    private static void layer(com.jme3.scene.Spatial s, float z) {
-        com.jme3.math.Vector3f t = s.getLocalTranslation();
-        s.setLocalTranslation(t.x, t.y, z);
-    }
-
-    /** Dark band the readout sits on, since white text on a lit ceiling is barely there. */
-    private com.jme3.ui.Picture hudPanel;
-
-    /** The weapon in hand, and ci_DrawWeapon's reveal when it changes. */
-    private WeaponDisplay weaponDisplay;
-
-    private void setupHud() {
-        float bandHeight = 30f;
-        com.jme3.texture.Image px = new com.jme3.texture.Image(
-                com.jme3.texture.Image.Format.RGBA8, 1, 1,
-                com.jme3.util.BufferUtils.createByteBuffer(new byte[]{0, 0, 0, (byte) 0xb0}),
-                com.jme3.texture.image.ColorSpace.sRGB);
-        hudPanel = new com.jme3.ui.Picture("hudPanel");
-        hudPanel.setTexture(assetManager, new com.jme3.texture.Texture2D(px), true);
-        hudPanel.getMaterial().getAdditionalRenderState()
-                .setBlendMode(com.jme3.material.RenderState.BlendMode.Alpha);
-        hudPanel.setWidth(cam.getWidth());
-        hudPanel.setHeight(bandHeight);
-        hudPanel.setPosition(0, cam.getHeight() - bandHeight);
-        layer(hudPanel, Z_FURNITURE);
-        guiNode.attachChild(hudPanel);
-
-        hud = new BitmapText(assetManager.loadFont("Interface/Fonts/Default.fnt"));
-        hud.setSize(19f);
-        hud.setColor(ColorRGBA.White);
-        hud.setLocalTranslation(12f, cam.getHeight() - 8f, Z_TEXT);
-        guiNode.attachChild(hud);
-    }
 
     private String message = "";
     private float messageTimer;
 
-    /** tpf of the frame being served, for the readouts that run on the VBLANK clock. */
-    private float lastTpf;
-
-    private void updateHud() {
+    private void updateHud(float tpf) {
         List<String> events = game.drainLog();
         if (!events.isEmpty()) {
             message = events.get(events.size() - 1);
             messageTimer = 3f;
         } else if (messageTimer > 0f) {
-            messageTimer -= 1f / 60f;
+            messageTimer -= tpf;
             if (messageTimer <= 0f) {
                 message = "";
             }
         }
         citadel.core.Inventory inv = game.inventory;
         if (hudPanelView != null) {
-            hudPanelView.update(game, message.toUpperCase(), lastTpf);
+            hudPanelView.update(game, message.toUpperCase(), tpf);
         }
-        // the panel carries energy, ammunition, the cards and the message now, so this line is
-        // only the things the original never showed: the clock, where you are, and what is in hand
-        hud.setText(String.format("%s%s   %d:%02d   cell (%d,%d) facing %s%s",
+        // the panel carries energy, ammunition, the cards and the message, so this line is only
+        // the things the original never showed: what is in hand, the clock, and where you are
+        String text = String.format("%s%s  %d:%02d  (%d,%d) %s%s",
                 citadel.core.Inventory.WEAPON_NAMES[inv.current],
-                inv.speedBoost > 0 ? "  [fast]" : "",
+                inv.speedBoost > 0 ? " fast" : "",
                 game.levelSeconds() / 60, game.levelSeconds() % 60,
                 game.cellX(), game.cellY(),
                 citadel.core.MapFile.DIR_NAMES[game.facingDir()],
-                paused ? "   [PAUSED]"
-                        : game.isPlayerDead() ? "   [YOU ARE DEAD]"
-                        : game.isLevelComplete() ? "   [EXIT REACHED]" : ""));
+                paused ? "  paused"
+                        : game.isPlayerDead() ? "  you are dead"
+                        : game.isLevelComplete() ? "  exit reached" : "");
+        if (!text.equals(readoutText)) {
+            readoutText = text;
+            paintReadout(text.toUpperCase(java.util.Locale.ROOT));
+        }
+    }
+
+    /** One line of KANE.fnt, drawn at half size on the band. */
+    private void paintReadout(String text) {
+        int[] px = readout.argb();
+        java.util.Arrays.fill(px, 0);
+        int chars = Math.min(text.length(), Layer.SCREEN_W / KaneFont.GLYPH_W);
+        for (int i = 0; i < chars; i++) {
+            for (int r = 0; r < KaneFont.GLYPH_H; r++) {
+                int bits = font.row(text.charAt(i), r);
+                for (int x = 0; x < 8; x++) {
+                    if (((bits >> (7 - x)) & 1) != 0) {
+                        px[r * Layer.SCREEN_W + i * 8 + x] = 0xffffffff;
+                    }
+                }
+            }
+        }
+        readout.changed();
     }
 }

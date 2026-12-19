@@ -23,7 +23,7 @@ import java.util.List;
 import javax.imageio.ImageIO;
 
 /**
- * Converts the original Amiga Citadel data files into formats a jMonkeyEngine port can consume:
+ * Converts the original Amiga Citadel data files into formats a 3D port can consume:
  * PNG textures and sprite sheets, WAV sound effects, and readable dumps of the level data.
  *
  * Usage:

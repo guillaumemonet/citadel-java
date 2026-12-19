@@ -2,10 +2,6 @@ package citadel.game;
 
 import citadel.core.BombGfx;
 
-import com.jme3.asset.AssetManager;
-import com.jme3.material.RenderState.BlendMode;
-import com.jme3.ui.Picture;
-
 /**
  * The warhead gauge DrawBomb paints.
  *
@@ -19,31 +15,30 @@ import com.jme3.ui.Picture;
  * The stages themselves are a circuit board filling up with components, ending in the finished
  * casing. They come from Store/Bomba.rawb, decoded in {@link Assets}; see {@link BombGfx}.
  */
-public final class BombGauge {
+final class BombGauge {
 
-    private static final int SCALE = 3;
-
-    private final AssetManager assetManager;
     private final Assets assets;
-    private final Picture picture;
+    private final Layer layer = new Layer(BombGfx.WIDTH, BombGfx.HEIGHT);
     private int shown = Integer.MIN_VALUE;
-
-    public BombGauge(AssetManager assetManager, Assets assets, float x, float y) {
-        this.assetManager = assetManager;
-        this.assets = assets;
-        picture = new Picture("bomb");
-        picture.setWidth(BombGfx.WIDTH * SCALE);
-        picture.setHeight(BombGfx.HEIGHT * SCALE);
-        picture.setLocalTranslation(x, y, CitadelApp.Z_FURNITURE);
-    }
-
-    public Picture picture() {
-        return picture;
-    }
-
     private int shownComplex = -1;
 
-    public void update(com.jme3.scene.Node guiNode, citadel.core.GameState game, int complex) {
+    BombGauge(Assets assets) {
+        this.assets = assets;
+        layer.visible = false;
+    }
+
+    Layer layer() {
+        return layer;
+    }
+
+    /** False while there is nothing to show, so the HUD leaves the layer hidden. */
+    boolean hasPicture() {
+        return hasPicture;
+    }
+
+    private boolean hasPicture;
+
+    void update(citadel.core.GameState game, int complex) {
         int stage = BombGfx.stageFor(game.inventory.warhead);
         if (stage == shown && complex == shownComplex) {
             return;
@@ -64,21 +59,18 @@ public final class BombGauge {
                     argb[y * BombGfx.WIDTH + x] = colour;
                 }
             }
-            show(guiNode, new Assets.Sprite(BombGfx.WIDTH, BombGfx.HEIGHT, argb));
+            show(new Assets.Sprite(BombGfx.WIDTH, BombGfx.HEIGHT, argb));
             return;
         }
         if (!assets.exists(complex, "bomb", stage)) {
-            picture.removeFromParent();
+            hasPicture = false;
             return;
         }
-        show(guiNode, assets.sprite(complex, "bomb", stage));
+        show(assets.sprite(complex, "bomb", stage));
     }
 
-    private void show(com.jme3.scene.Node guiNode, Assets.Sprite sprite) {
-        picture.setTexture(assetManager, Assets.texture(sprite, true), true);
-        picture.getMaterial().getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
-        if (picture.getParent() == null) {
-            guiNode.attachChild(picture);
-        }
+    private void show(Assets.Sprite sprite) {
+        layer.set(sprite.width, sprite.height, sprite.argb);
+        hasPicture = true;
     }
 }

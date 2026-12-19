@@ -1,4 +1,4 @@
-# Porting Citadel to jMonkeyEngine
+# Porting Citadel to Java and OpenGL
 
 A Java port of the 1995 Amiga game whose original 68000 sources and data are
 in the [Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel) repository, expected as a sibling
@@ -7,7 +7,7 @@ checkout in `../Amiga-Citadel` (or wherever `-Poriginal=<path>` points). Paths s
 
 The original engine is a cell-based software renderer: a 64 x 64 grid of 1024-unit cells, walls
 drawn as textured trapezoids back to front using a precomputed visibility table, all in integer
-arithmetic, output as chunky pixels and converted to 5 Amiga bitplanes. A jMonkeyEngine port
+arithmetic, output as chunky pixels and converted to 5 Amiga bitplanes. An OpenGL port
 throws away that whole rendering path (roughly 3000 lines of the 9600 in `MAIN1`) and keeps what
 actually matters: the data formats and the game rules.
 
@@ -17,7 +17,7 @@ actually matters: the data formats and the game rules.
 |---|---|---|
 | `core` | data formats and the runtime level model | none |
 | `tools` | asset converter and inspectors | `core`, `java.desktop` |
-| `game` | jMonkeyEngine front end and game | `core`, jME 3.9 |
+| `game` | front end, OpenGL renderer and sound | `core`, amiga-port-kit (LWJGL) |
 
 Requires a JDK 21 toolchain. `build/` and `tools/out/` are gitignored.
 
@@ -88,7 +88,7 @@ door. Sprite 15 is the black opening behind it.
 
 ## Coordinate system
 
-The grid is 64 x 64 cells. One cell is one jME world unit in the XZ plane, walls are one unit
+The grid is 64 x 64 cells. One cell is one world unit in the XZ plane, walls are one unit
 tall, Y is up. The engine's compass maps to **N = +Z, E = +X, S = -Z, W = -X**, which follows from
 `rm_FixDoor` stepping N to the cell 512 bytes further on, i.e. the next grid row.
 
@@ -121,9 +121,9 @@ checks each control against the compass rather than against the others.
 
 ## Handedness
 
-The engine's plane is (X, Y) with Y north. jME's is (X, Z) with Z coming towards the viewer, which
+The engine's plane is (X, Y) with Y north. OpenGL's is (X, Z) with Z coming towards the viewer, which
 is its mirror image, so an angle that sweeps clockwise in the engine sweeps anticlockwise on
-screen. The turn input is negated at the boundary in `CitadelApp`, not in the rules, which stay
+screen. The turn input is negated at the boundary in `CitadelGame`, not in the rules, which stay
 tested against the engine's own compass.
 
 The camera must take its direction from `GameState.forwardX/forwardY` and nothing else. It once
@@ -248,7 +248,7 @@ Done:
 
 - every data format read and converted, all 28 levels and all 8 complexes
 - runtime level model: grid, walls, doors, columns, items, enemies, triggers, teleports
-- jME geometry: walls, sliding doors, floors, ceilings, billboards for columns, items and enemies
+- OpenGL geometry: walls, sliding doors, floors, ceilings, billboards for columns, items and enemies
 - movement, collision, automatic doors, switches and their commands, teleports, level exit
 - item pickup and a working inventory (weapons, ammo, cards, first aid, boost, vodka, warhead)
 - enemy simulation: roaming, closing in, line of sight, shooting, recoil, burning, the death
@@ -886,7 +886,7 @@ message 74 with the square written into it (`SetLocation`: "YOUR LOCATION: 07-42
 is up every key but the map's is ignored (`cc_IsMap`).
 
 `GameState` owns all of this — `togglePause`, `toggleMap`, `isHalted`, and an `update` that only
-runs the vertical blank while halted — and `CitadelApp` forwards the two keys and ignores the rest
+runs the vertical blank while halted — and `CitadelGame` forwards the two keys and ignores the rest
 while it is halted.
 
 ## Bumping into things
@@ -972,24 +972,18 @@ than vanishing first; the port keeps the previous pixels in the buffer for the s
 table addresses 27 rows and the converted sprites are square, so the rows are stretched to fit —
 the same accommodation the teleport dissolve makes for the window size.
 
-## Two things jME does quietly
+## Drawing it with the kit
 
-**Layer order.** `GuiComparator` subtracts two Z values and **casts the result to int**, so
-anything less than 1 apart compares equal and the draw order silently falls back to whichever was
-attached first. The overlays are therefore whole numbers apart, in the engine's own order: the
-dissolve and the interference paint the view, then the compass, the automap, the weapon and the
-readout go over the result.
+The port first ran on jMonkeyEngine and now draws through amiga-port-kit's 3D mode (`GlGame`):
+`LevelView` renders the world into a render target of its own at the resolution chosen with F10,
+then draws that picture and the overlays over the kit's frame buffer. Every overlay is a `Layer`,
+a picture placed in the original's 320 x 200 screen and drawn in the engine's order — the
+interference over the view, the panel, the automap, compass, heart and weapon, the readout, then
+the blood and the fade. The teleport dissolve keeps the old view by swapping the two render
+targets rather than copying, and masks it with the chaos table's 80 x 64 cells.
 
-**Colour space.** Gamma correction is on by default, so a `Texture2D` built by hand has to declare
-`ColorSpace.sRGB`. Declaring `Linear` means the sampler skips the conversion, and every
-hand-generated overlay — the automap, the compass, the heart monitor, the interference, the held
-weapon — comes out visibly washed out next to anything the asset manager loaded.
-
-**And one of ours.** `Assets.material`'s last argument used to mean both "flip the texture" and
-"blend it", which is right for a billboard and wrong for anything blended onto a wall face: those
-carry hand-built UVs with v=0 at the top and must not flip. Blood spent a commit upside down
-without anyone noticing, because a splatter looks like a splatter either way. A KEEP OUT sign does
-not. `Assets.decal` is the third combination.
+Textures are uploaded top row first, so v=0 is the top of a picture everywhere: walls, decals and
+billboards no longer need the per-material flip that jME's loader made necessary.
 
 ## Decals
 

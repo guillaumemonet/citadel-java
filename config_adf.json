@@ -2,6 +2,7 @@
     "$schema": "../../amiga-port-kit/schema/config_adf.schema.json",
     "game": "Citadel",
     "id": "citadel",
+    "render3d": true,
     "data": {
         "required": true,
         "format": "ADF",

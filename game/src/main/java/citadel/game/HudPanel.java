@@ -1,17 +1,7 @@
 package citadel.game;
 
-import java.nio.ByteBuffer;
-
 import citadel.core.GameState;
 import citadel.core.HudGfx;
-
-import com.jme3.asset.AssetManager;
-import com.jme3.material.RenderState.BlendMode;
-import com.jme3.texture.Image;
-import com.jme3.texture.Texture2D;
-import com.jme3.texture.image.ColorSpace;
-import com.jme3.ui.Picture;
-import com.jme3.util.BufferUtils;
 
 /**
  * The original status panel, laid over the bottom of the view.
@@ -35,7 +25,7 @@ import com.jme3.util.BufferUtils;
  * The port keeps the view full screen rather than shrinking it into the window the panel was built
  * around, so the strip is drawn over the bottom instead of framing a 192 by 128 hole.
  */
-public final class HudPanel {
+final class HudPanel {
 
     public static final int PANEL_W = HudGfx.SCREEN_W;
     /** screen+$7d00 is 32000 bytes and a row is 200, so the panel starts here. */
@@ -56,96 +46,56 @@ public final class HudPanel {
     /** sv_ScrollArea sits in bitplane 0, so the message line is palette index 1. */
     private int scrollColour = 0xffaaaaaa;
 
-    private final float scale;
     private final HudGfx gfx;
     private final Assets assets;
-    private final ByteBuffer stripPixels;
-    private final Texture2D stripTexture;
     private int complex = -1;
-    private final Picture strip;
-    private final Picture overlay;
-    private final Texture2D overlayTexture;
-    private final ByteBuffer overlayPixels;
-    private final int[] argb = new int[PANEL_W * PANEL_H];
+    private final Layer strip = new Layer(PANEL_W, PANEL_H).place(0, ROW0, PANEL_W, PANEL_H);
+    private final Layer overlay = new Layer(PANEL_W, PANEL_H).place(0, ROW0, PANEL_W, PANEL_H);
+    private final int[] argb = overlay.argb();
     private final citadel.core.ScrollLine scroll;
     private String shownState = "";
     private String shownMessage = "";
     private float vblanks;
 
-    public HudPanel(AssetManager assetManager, Assets assets, int complex, int screenWidth)
-            throws Exception {
+    HudPanel(Assets assets, int complex) throws Exception {
         gfx = HudGfx.loadFrom(assets.data());
         this.assets = assets;
         scroll = new citadel.core.ScrollLine(gfx);
-        scale = screenWidth / (float) PANEL_W;
-
-        stripPixels = BufferUtils.createByteBuffer(PANEL_W * PANEL_H * 4);
-        stripTexture = new Texture2D(new Image(Image.Format.RGBA8, PANEL_W, PANEL_H, stripPixels,
-                ColorSpace.sRGB));
         setComplex(complex);
-        strip = picture(assetManager, "hudStrip", stripTexture, screenWidth);
-
-        overlayPixels = BufferUtils.createByteBuffer(PANEL_W * PANEL_H * 4);
-        overlayTexture = new Texture2D(new Image(Image.Format.RGBA8, PANEL_W, PANEL_H,
-                overlayPixels, ColorSpace.sRGB));
-        overlay = picture(assetManager, "hudCounters", overlayTexture, screenWidth);
-        overlay.setLocalTranslation(0f, 0f, CitadelApp.Z_TEXT);
     }
 
     /**
      * The panel in a complex's colours. WINDOW1.RAW is drawn with whatever palette the complex
      * loads (its COLS file), so the strip is redrawn whenever the complex changes.
      */
-    public void setComplex(int complex) throws java.io.IOException {
+    void setComplex(int complex) throws java.io.IOException {
         if (complex == this.complex) {
             return;
         }
         this.complex = complex;
         Assets.Sprite whole = assets.panel(complex, gfx);
         scrollColour = assets.panelColour(complex, 1);
-        stripPixels.clear();
-        // the panel is top down and a jME texture is bottom up
-        for (int y = PANEL_H - 1; y >= 0; y--) {
+        int[] px = strip.argb();
+        for (int y = 0; y < PANEL_H; y++) {
             for (int x = 0; x < PANEL_W; x++) {
-                int v = whole.argb[(ROW0 + y) * whole.width + x];
-                stripPixels.put((byte) ((v >> 16) & 0xff)).put((byte) ((v >> 8) & 0xff))
-                        .put((byte) (v & 0xff)).put((byte) 0xff);
+                px[y * PANEL_W + x] = 0xff000000 | whole.argb[(ROW0 + y) * whole.width + x];
             }
         }
-        stripPixels.rewind();
-        stripTexture.getImage().setUpdateNeeded();
+        strip.changed();
         shownState = "";
     }
 
-    private Picture picture(AssetManager assetManager, String name, Texture2D tex, int width) {
-        tex.setMagFilter(com.jme3.texture.Texture.MagFilter.Nearest);
-        tex.setMinFilter(com.jme3.texture.Texture.MinFilter.NearestNoMipMaps);
-        Picture p = new Picture(name);
-        p.setTexture(assetManager, tex, true);
-        p.getMaterial().getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
-        p.setWidth(width);
-        p.setHeight(PANEL_H * scale);
-        p.setLocalTranslation(0f, 0f, CitadelApp.Z_PANEL);
-        return p;
-    }
-
-    public Picture strip() {
+    Layer strip() {
         return strip;
     }
 
-    public Picture overlay() {
+    Layer overlay() {
         return overlay;
     }
 
-    /**
-     * Puts one of the panel's own widgets where the engine puts it. Panel rows count from the top
-     * of the screen and jME's gui counts from the bottom, hence the flip.
-     */
-    public void place(Picture p, int panelX, int panelRow, int w, int h) {
-        p.setWidth(w * scale);
-        p.setHeight(h * scale);
-        p.setLocalTranslation(panelX * scale,
-                (HudGfx.SCREEN_H - panelRow - h) * scale, CitadelApp.Z_FURNITURE);
+    /** Puts one of the panel's own widgets where the engine puts it. */
+    static void place(Layer layer, int panelX, int panelRow, int w, int h) {
+        layer.place(panelX, panelRow, w, h);
     }
 
     /**
@@ -154,7 +104,7 @@ public final class HudPanel {
      * sc_DoScroll runs every VBLANK frame, so the line is on that clock rather than the render
      * one; the counters only change when a reading does.
      */
-    public void update(GameState game, String message, float tpf) {
+    void update(GameState game, String message, float tpf) {
         if (!message.equals(shownMessage)) {
             shownMessage = message;
             scroll.show(message);
@@ -197,18 +147,7 @@ public final class HudPanel {
         }
         blit(scroll.pixels(), citadel.core.ScrollLine.WIDTH, citadel.core.ScrollLine.HEIGHT,
                 citadel.core.ScrollLine.X, citadel.core.ScrollLine.ROW, scrollColour);
-
-        // argb is top down like the panel rows; the texture is bottom up like the strip
-        overlayPixels.clear();
-        for (int y = PANEL_H - 1; y >= 0; y--) {
-            for (int x = 0; x < PANEL_W; x++) {
-                int v = argb[y * PANEL_W + x];
-                overlayPixels.put((byte) ((v >> 16) & 0xff)).put((byte) ((v >> 8) & 0xff))
-                        .put((byte) (v & 0xff)).put((byte) ((v >>> 24) & 0xff));
-            }
-        }
-        overlayPixels.rewind();
-        overlayTexture.getImage().setUpdateNeeded();
+        overlay.changed();
     }
 
     private static int clamp(int v) {

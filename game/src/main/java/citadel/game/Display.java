@@ -1,17 +1,5 @@
 package citadel.game;
 
-import java.nio.ByteBuffer;
-
-import com.jme3.asset.AssetManager;
-import com.jme3.material.RenderState.BlendMode;
-import com.jme3.scene.Node;
-import com.jme3.texture.Image;
-import com.jme3.texture.Texture;
-import com.jme3.texture.Texture2D;
-import com.jme3.texture.image.ColorSpace;
-import com.jme3.ui.Picture;
-import com.jme3.util.BufferUtils;
-
 /**
  * The server's screen: a 320 by 200 picture of palette indices and the colour registers that show
  * it, so the front end can do what the copper lists do — fade the registers, flash one of them,
@@ -41,37 +29,23 @@ final class Display {
     /** When not null, shown instead of {@link #index}: ARGB, W by H. */
     int[] argb;
 
-    private final Picture picture;
-    private final Texture2D texture;
-    private final ByteBuffer pixels;
+    /** The picture as shown, ARGB from the top: what the kit puts on screen. */
+    private final int[] shown = new int[W * H];
+    private final fr.eloane.kit.display.Frame frame = new fr.eloane.kit.display.Frame(shown, W, H);
     private volatile boolean dirty = true;
+    private boolean showing;
 
-    Display(AssetManager assetManager, int screenWidth, int screenHeight) {
-        pixels = BufferUtils.createByteBuffer(W * H * 4);
-        texture = new Texture2D(new Image(Image.Format.RGBA8, W, H, pixels, ColorSpace.sRGB));
-        texture.setMagFilter(Texture.MagFilter.Nearest);
-        texture.setMinFilter(Texture.MinFilter.NearestNoMipMaps);
-        picture = new Picture("display");
-        picture.setTexture(assetManager, texture, false);
-        picture.getMaterial().getAdditionalRenderState().setBlendMode(BlendMode.Off);
-        picture.setWidth(screenWidth);
-        picture.setHeight(screenHeight);
-        picture.setLocalTranslation(0f, 0f, CitadelApp.Z_DISPLAY);
-    }
-
-    void attach(Node gui) {
-        if (picture.getParent() == null) {
-            gui.attachChild(picture);
-        }
+    void attach() {
+        showing = true;
         dirty = true;
     }
 
     void detach() {
-        picture.removeFromParent();
+        showing = false;
     }
 
     boolean isShowing() {
-        return picture.getParent() != null;
+        return showing;
     }
 
     /** Asks for the picture to be redrawn on the next {@link #upload}. */
@@ -88,21 +62,20 @@ final class Display {
         touch();
     }
 
-    /** Rebuilds the texture if anything changed; render thread only. */
+    /** Rebuilds the shown picture if anything changed; game thread only. */
     void upload() {
         if (!dirty) {
             return;
         }
         dirty = false;
-        pixels.clear();
-        for (int y = H - 1; y >= 0; y--) {       // the texture is bottom up
-            for (int x = 0; x < W; x++) {
-                int v = argb != null ? argb[y * W + x] : rgb(index[y * W + x]);
-                pixels.put((byte) (v >> 16)).put((byte) (v >> 8)).put((byte) v).put((byte) 0xff);
-            }
+        for (int i = 0; i < W * H; i++) {
+            shown[i] = argb != null ? 0xff000000 | argb[i] : rgb(index[i]);
         }
-        pixels.rewind();
-        texture.getImage().setUpdateNeeded();
+    }
+
+    /** The picture for the kit. */
+    fr.eloane.kit.display.Frame frame() {
+        return frame;
     }
 
     private int rgb(int i) {

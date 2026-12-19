@@ -1,6 +1,6 @@
 # Citadel asset converter
 
-Converts the original 1995 Amiga data files into formats a jMonkeyEngine port can load: PNG
+Converts the original 1995 Amiga data files into formats an OpenGL port can load: PNG
 textures and sprites, WAV sound effects, and readable dumps of the level data.
 
 The format readers live in `:core` and have no dependencies at all; this module adds the PNG and
@@ -336,7 +336,7 @@ alone.
 
 - the `.k` repacked animations beside the IFF ones
 - `Store/ROTTABLE.DAT`, 64 pre-sorted cell visibility lists, one per view angle. The software
-  renderer walks these back to front; a jMonkeyEngine port does its own culling and will not need
+  renderer walks these back to front; an OpenGL port does its own culling and will not need
   them.
 - `Store/IWT.DAT`, `TABLES.DAT`, `SINTABLE.DAT`: engine lookup tables. `SINTABLE.DAT` is 640
   bytes, exactly the `$280` of `sv_sinus`, and `ROTTABLE.DAT` is 16 882, exactly the `$41f2` of

@@ -6,7 +6,7 @@ import java.util.List;
 /**
  * The playable state of one level: where the player is, which doors are moving, and what the
  * triggers have changed. Pure Java with no renderer attached, so it can be driven from a test as
- * easily as from jMonkeyEngine.
+ * easily as from the game.
  *
  * Distances and angles keep the original engine's units. Positions are in world units with
  * {@link Level#CELL_UNITS} per cell; the angle runs 0..511 for a full turn and the forward vector

@@ -1,22 +1,11 @@
 package citadel.game;
 
 import java.io.IOException;
-import java.nio.ByteBuffer;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-
-import com.jme3.asset.AssetManager;
-import com.jme3.material.Material;
-import com.jme3.material.RenderState.BlendMode;
-import com.jme3.math.ColorRGBA;
-import com.jme3.texture.Image;
-import com.jme3.texture.Texture;
-import com.jme3.texture.Texture2D;
-import com.jme3.texture.image.ColorSpace;
-import com.jme3.util.BufferUtils;
 
 import citadel.core.BombGfx;
 import citadel.core.DataSource;
@@ -33,7 +22,7 @@ import citadel.core.disk.GameDisks;
  * Nothing is converted ahead of time and nothing is written out: the graphics block of a complex
  * is rebuilt the way the engine builds it — {@code WALLSnA}, {@code WALLSnB}, {@code ENEMYnA},
  * {@code ENEMYnB} and {@code ITEMS01} back to back — sliced with the engine's own offset tables,
- * coloured with the complex's palette and handed to jMonkeyEngine as textures.
+ * coloured with the complex's palette and handed to the view as pictures.
  */
 public final class Assets {
 
@@ -50,13 +39,10 @@ public final class Assets {
         }
     }
 
-    private final AssetManager assetManager;
     private final GameDisks disks;
-    private final Map<String, Material> cache = new HashMap<String, Material>();
     private final Map<Integer, Map<String, Sprite>> complexes = new HashMap<Integer, Map<String, Sprite>>();
 
-    public Assets(AssetManager assetManager, GameDisks disks) {
-        this.assetManager = assetManager;
+    public Assets(GameDisks disks) {
         this.disks = disks;
     }
 
@@ -268,96 +254,5 @@ public final class Assets {
             argb[i] = (idx[i] == 0) ? 0 : palette[idx[i] & 63];
         }
         return new Sprite(a.width, a.height, argb);
-    }
-
-    // ------------------------------------------------------------ jME
-
-    /**
-     * A nearest-filtered texture. {@code flip} has the meaning of {@code TextureKey}'s: true puts
-     * the first row at the bottom of the image, which is what a jME Quad or Picture wants.
-     */
-    public static Texture2D texture(Sprite s, boolean flip) {
-        ByteBuffer buf = BufferUtils.createByteBuffer(s.width * s.height * 4);
-        put(buf, s, flip);
-        // sRGB: gamma correction is on, and a texture that claims to be linear comes out washed out
-        Texture2D tex = new Texture2D(new Image(Image.Format.RGBA8, s.width, s.height, buf,
-                ColorSpace.sRGB));
-        tex.setMagFilter(Texture.MagFilter.Nearest);
-        tex.setMinFilter(Texture.MinFilter.NearestNoMipMaps);
-        return tex;
-    }
-
-    /** Rewrites a texture made by {@link #texture} with another sprite of the same size. */
-    public static void fill(Texture2D tex, Sprite s, boolean flip) {
-        Image img = tex.getImage();
-        put(img.getData(0), s, flip);
-        img.setUpdateNeeded();
-    }
-
-    private static void put(ByteBuffer buf, Sprite s, boolean flip) {
-        buf.clear();
-        for (int r = 0; r < s.height; r++) {
-            int y = flip ? s.height - 1 - r : r;
-            for (int x = 0; x < s.width; x++) {
-                int v = s.argb[y * s.width + x];
-                buf.put((byte) (v >> 16)).put((byte) (v >> 8)).put((byte) v).put((byte) (v >>> 24));
-            }
-        }
-        buf.rewind();
-    }
-
-    /**
-     * An unshaded, nearest-filtered material, which is what keeps the original pixel art looking
-     * like itself. Sprites additionally get alpha blending and no back face culling.
-     */
-    public Material material(int complex, String group, int index, boolean sprite) {
-        return build(complex, group, index, sprite ? "#s" : "#w", sprite, sprite, sprite);
-    }
-
-    /**
-     * A decal drawn over a wall face: blended like a sprite, but on the same hand-built UVs as
-     * the wall, so it must not flip. Getting this wrong is silent — the texture simply appears
-     * upside down, which on a blood splatter is hard to notice and on a KEEP OUT sign is not.
-     */
-    public Material decal(int complex, String group, int index) {
-        return build(complex, group, index, "#d", false, true, false);
-    }
-
-    /**
-     * Wall quads carry hand-built UVs with v=0 at the top, so their textures are not flipped.
-     * Sprites sit on a jME Quad, whose generated UVs put v=0 at the bottom, so those flip.
-     */
-    private Material build(int complex, String group, int index, String kind,
-                           boolean flip, boolean blend, boolean twoSided) {
-        String cacheKey = complex + "/" + group + "_" + index + kind;
-        Material cached = cache.get(cacheKey);
-        if (cached != null) {
-            return cached;
-        }
-        Sprite s = sprite(complex, group, index);
-        if (s == null) {
-            throw new IllegalArgumentException("complex " + complex + " has no " + group + " " + index);
-        }
-        Texture2D tex = texture(s, flip);
-        tex.setWrap(Texture.WrapMode.EdgeClamp);
-
-        Material mat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
-        mat.setTexture("ColorMap", tex);
-        if (blend) {
-            mat.getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
-            mat.setFloat("AlphaDiscardThreshold", 0.5f);
-        }
-        if (twoSided) {
-            mat.getAdditionalRenderState().setFaceCullMode(
-                    com.jme3.material.RenderState.FaceCullMode.Off);
-        }
-        cache.put(cacheKey, mat);
-        return mat;
-    }
-
-    public Material solid(ColorRGBA colour) {
-        Material mat = new Material(assetManager, "Common/MatDefs/Misc/Unshaded.j3md");
-        mat.setColor("Color", colour);
-        return mat;
     }
 }

@@ -2,16 +2,15 @@ plugins {
     application
 }
 
-val jme = "3.9.0-stable"
 val adfDir = rootProject.extra["adfDir"] as File
 
 dependencies {
     implementation(project(":core"))
-    implementation("org.jmonkeyengine:jme3-core:$jme")
-    implementation("org.jmonkeyengine:jme3-desktop:$jme")
-    implementation("org.jmonkeyengine:jme3-lwjgl3:$jme")
+    // the studio's shared library (ports/amiga-port-kit): the window (OpenGL paced at 50 Hz,
+    // renderings, full screen, gamepads, mouse) and its 3D mode (GlGame)
+    implementation("fr.eloane.kit:kit-display-desktop:0.7.0")
     // the start-up screen: studio logo, finding, importing or downloading the disks
-    implementation("fr.eloane.kit:kit-launcher-desktop:0.6.0")
+    implementation("fr.eloane.kit:kit-launcher-desktop:0.7.0")
 }
 
 // config_adf.json, at the root of the repository, describes the disks for the launcher
@@ -20,10 +19,13 @@ tasks.named<ProcessResources>("processResources") {
 }
 
 application {
-    mainClass.set("citadel.game.CitadelApp")
+    mainClass.set("citadel.game.Main")
 }
 
 tasks.withType<JavaExec>().configureEach {
+    // the kit's own switches, such as -Dkit.screenshot=f.png -Dkit.screenshot.after=300
+    System.getProperties().stringPropertyNames().filter { it.startsWith("kit.") }
+        .forEach { systemProperty(it, System.getProperty(it)) }
     // the original floppy images, which everything is read from, and where to save
     systemProperty("citadel.adf", adfDir.absolutePath)
     systemProperty("citadel.save", rootProject.file("build/Savegame.DAT").absolutePath)
@@ -31,24 +33,29 @@ tasks.withType<JavaExec>().configureEach {
     (project.findProperty("pace") as String?)?.let { systemProperty("citadel.pace", it) }
 }
 
-// ./gradlew :game:shot  renders one frame of a level to build/shots and exits.
+// ./gradlew :game:shot  renders one frame of a level to build/shots/<level>.png and exits;
+// -Pframe=N takes it later (the default is the 20th), -Pscreen=gameover and the like shoot a
+// server screen instead.
 tasks.register<JavaExec>("shot") {
     group = "citadel"
     description = "Renders a screenshot of a level for verification."
-    mainClass.set("citadel.game.CitadelApp")
+    mainClass.set("citadel.game.Main")
     classpath = sourceSets["main"].runtimeClasspath
-    systemProperty("citadel.screenshot", rootProject.file("build/shots").absolutePath + "/")
-    // jME's ScreenshotAppState writes into the folder but never creates it
+    val level = (project.findProperty("level") as String?) ?: "LEVEL01A"
+    val name = (project.findProperty("screen") as String?) ?: level
+    systemProperty("kit.screenshot", rootProject.file("build/shots/$name.png").absolutePath)
+    systemProperty("kit.screenshot.after", (project.findProperty("frame") as String?) ?: "20")
     doFirst { rootProject.file("build/shots").mkdirs() }
     (project.findProperty("screen") as String?)?.let { systemProperty("citadel.screen", it) }
     (project.findProperty("walk") as String?)?.let { systemProperty("citadel.walk", it) }
     (project.findProperty("cam") as String?)?.let { systemProperty("citadel.cam", it) }
     (project.findProperty("at") as String?)?.let { systemProperty("citadel.at", it) }
-    (project.findProperty("frame") as String?)?.let { systemProperty("citadel.frame", it) }
     (project.findProperty("cheat") as String?)?.let { systemProperty("citadel.cheat", it) }
     (project.findProperty("hurt") as String?)?.let { systemProperty("citadel.hurt", it) }
     (project.findProperty("pace") as String?)?.let { systemProperty("citadel.pace", it) }
-    args((project.findProperty("level") as String?) ?: "LEVEL01A")
+    if (project.findProperty("screen") == null) {
+        args(level)
+    }
 }
 
 // ---------------------------------------------------------------- packaging
@@ -82,7 +89,7 @@ val packageInput by tasks.registering(Sync::class) {
     description = "Stages everything jpackage needs into build/jpackage/input."
     into(stageDir)
     from(tasks.named("jar"))
-    // jME pulls LWJGL's natives for every platform it supports; a package is for one of them
+    // a package is for one platform: only its LWJGL natives
     from(configurations.runtimeClasspath) {
         exclude { it.name.contains("-natives-") && !it.name.endsWith("-$nativeTag.jar") }
     }
@@ -114,11 +121,11 @@ tasks.register<Exec>("jpackage") {
             "--name", appName,
             "--app-version", project.version.toString(),
             "--vendor", "Eloane Studio",
-            "--description", "Citadel, the 1995 Amiga game, ported to Java and jMonkeyEngine",
+            "--description", "Citadel, the 1995 Amiga game, ported to Java and OpenGL",
             "--input", stageDir.get().asFile.absolutePath,
             "--dest", out.absolutePath,
             "--main-jar", tasks.named<Jar>("jar").get().archiveFileName.get(),
-            "--main-class", "citadel.game.CitadelApp",
+            "--main-class", "citadel.game.Main",
             "--java-options", "-Xmx1g",
             // without this jlink keeps the whole JDK, which is a hundred megabytes of nothing.
             // java.desktop is ImageIO, AWT and the first-start dialogs, jdk.unsupported is the

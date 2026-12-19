@@ -1,9 +1,9 @@
-# Citadel — Java / jMonkeyEngine port
+# Citadel — Java / OpenGL port
 
 *[Version française](README_fr.md)*
 
-A port of the 1995 Amiga first-person shooter **Citadel** by Virtual Design, rebuilt in Java on
-[jMonkeyEngine](https://jmonkeyengine.org/). Every rule, table and data format comes from the
+A port of the 1995 Amiga first-person shooter **Citadel** by Virtual Design, rebuilt in Java and
+OpenGL on the studio's [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit). Every rule, table and data format comes from the
 original 68000 assembly rather than being reinvented; only the renderer is new.
 
 ![Two enemies in the first complex, LEVEL01A](docs/images/enemies.png)
@@ -11,7 +11,7 @@ original 68000 assembly rather than being reinvented; only the renderer is new.
 The original is a cell-based software renderer: a 64 × 64 grid of 1024-unit cells, walls drawn as
 textured trapezoids back to front from a precomputed visibility table, all integer arithmetic,
 output as chunky pixels and converted to five Amiga bitplanes. The port drops that rendering path
-entirely — jMonkeyEngine draws real 3D — and keeps what actually matters: the data formats and the
+entirely — OpenGL draws real 3D — and keeps what actually matters: the data formats and the
 game rules.
 
 ## Screenshots
@@ -62,7 +62,7 @@ Download `Citadel-<version>-windows-x64.zip` from the
 ### From source (PC)
 
 Requirement: **Java 21** (JDK); the Gradle wrapper is provided, and Gradle downloads
-jMonkeyEngine on first build. The shared library
+LWJGL on first build. The shared library
 [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit) is built with the game and must
 sit two folders up, as in the studio's working folder:
 
@@ -113,6 +113,12 @@ only needed by the tools and by the tests that hold the disks against the reposi
 | `Esc` | leave the level for the hangar, as the original does |
 | `-` `+` | game pace |
 | `F5` / `F9` | quick save / load, a port extra (see below) |
+| `F10` | resolution of the 3D: Amiga 320 × 200, low, high, or the screen's own |
+| `F11`, `Alt`+`Enter` | full screen |
+| `F12` | rendering settings (shader, scanlines, picture shape) |
+
+A gamepad works too: the d-pad walks and turns, the shoulders strafe, A fires, B uses, X takes
+the next weapon, Y shows the map, START leaves the level and SELECT pauses.
 
 In the server's screens the arrows (or W/S/A/D) move, and ENTER, SPACE, ESC or a mouse button
 picks, which is what SERVER's keyboard handler does with them. ESC on the cover picture quits.
@@ -158,9 +164,9 @@ rebound). [PORTING.md](PORTING.md#state) keeps the full list.
 |---|---|---|
 | `core` | data formats, level model, game rules | none |
 | `tools` | exporter and inspectors, for checking the formats | `core`, `java.desktop` |
-| `game` | jMonkeyEngine front end | `core`, jME 3.9 |
+| `game` | front end, OpenGL renderer, sound | `core`, amiga-port-kit (LWJGL) |
 
-`core` has no dependency on jMonkeyEngine or on `java.desktop`, so the whole rule set runs
+`core` has no dependency on OpenGL or on `java.desktop`, so the whole rule set runs
 headless. `./gradlew :core:test` exercises it against the shipped maps, including a random walk of
 20 000 steps across five levels asserting the player never ends up on the far side of a shut door.
 
@@ -194,7 +200,7 @@ VBLANKs a frame on that path). Every screenshot on this page was made that way.
 
 The result carries its own Java runtime and the game, but no game data: about 80 MB, most of it
 the runtime. Two things keep that from being twice the size — `--add-modules` so jlink strips the
-JDK down to what jME actually uses, and dropping the LWJGL natives for every platform except the
+JDK down to what the game actually uses, and dropping the LWJGL natives for every platform except the
 one being built for.
 
 The disks go to `~/.amiga-ports/citadel/adf` (see [The disks](#the-disks)). The save file is kept
@@ -245,6 +251,6 @@ The engine is provided for compatibility, preservation, and educational purposes
 
 ### Credits and licence
 
-Citadel is Copyright © 1995, 2022 Virtual Design. Original code by Kane of Suspect. Original sources: [pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Java and jMonkeyEngine port: **Guillaume Monet**, [Eloane Studio](https://studio.eloane.fr/en/). Start-up screen, disk reading and download: [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit).
+Citadel is Copyright © 1995, 2022 Virtual Design. Original code by Kane of Suspect. Original sources: [pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Java port: **Guillaume Monet**, [Eloane Studio](https://studio.eloane.fr/en/). Start-up screen, disk reading and download: [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit).
 
 This package is free to copy and use for non-commercial purposes under the terms of the **GNU GPL-3.0** licence; see [LICENSE](LICENSE). It comes with absolutely no warranty of any kind.

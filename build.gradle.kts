@@ -13,7 +13,7 @@ val original: File = file((findProperty("original") as String?) ?: "../Amiga-Cit
 extra["originalData"] = File(original, "Data")
 
 allprojects {
-    version = "1.1.0"
+    version = "1.2.0"
 }
 
 subprojects {

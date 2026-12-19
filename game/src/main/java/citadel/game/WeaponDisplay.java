@@ -1,16 +1,6 @@
 package citadel.game;
 
-import java.nio.ByteBuffer;
-
 import citadel.core.WeaponChange;
-
-import com.jme3.asset.AssetManager;
-import com.jme3.material.RenderState.BlendMode;
-import com.jme3.texture.Image;
-import com.jme3.texture.Texture2D;
-import com.jme3.texture.image.ColorSpace;
-import com.jme3.ui.Picture;
-import com.jme3.util.BufferUtils;
 
 /**
  * The weapon in hand, and the way a new one arrives.
@@ -27,16 +17,14 @@ import com.jme3.util.BufferUtils;
  * The table addresses 27 rows and the converted sprites are square, so the rows are stretched to
  * fit, the same accommodation {@link Dissolve} makes for the window size.
  */
-public final class WeaponDisplay {
+final class WeaponDisplay {
 
-    private final AssetManager assetManager;
     private final Assets assets;
     private final WeaponChange order;
 
-    private Picture picture;
-    private Texture2D texture;
-    private ByteBuffer pixels;
-    /** The finished sprite, as ARGB; the texture starts empty and is filled from this. */
+    /** Null until a weapon has been shown. */
+    private Layer layer;
+    /** The finished sprite, as ARGB; the layer starts empty and is filled from this. */
     private int[] sprite;
     private int width;
     private int height;
@@ -45,9 +33,9 @@ public final class WeaponDisplay {
     private int frame;
     private float vblanks;
     private boolean revealing;
+    private boolean hasPicture;
 
-    public WeaponDisplay(AssetManager assetManager, Assets assets, WeaponChange order) {
-        this.assetManager = assetManager;
+    WeaponDisplay(Assets assets, WeaponChange order) {
         this.assets = assets;
         this.order = order;
     }
@@ -56,7 +44,7 @@ public final class WeaponDisplay {
      * Picks up a change of weapon and starts the reveal. Call every frame; it is a no-op while
      * the weapon in hand has not changed.
      */
-    public void sync(com.jme3.scene.Node guiNode, citadel.core.GameState game, int complex) {
+    void sync(citadel.core.GameState game, int complex) {
         int slot = game.inventory.current;
         if (slot == shown) {
             return;
@@ -65,36 +53,31 @@ public final class WeaponDisplay {
         // ci_NewWeapon: weapons show item sprite n, cards past them (cmpi #14,d1 / addi #12,d1)
         int icon = citadel.core.Inventory.isCard(slot) ? slot + 6 : slot;
         if (!assets.exists(complex, "item", icon)) {
-            if (picture != null) {
-                picture.removeFromParent();
-            }
+            hasPicture = false;
             revealing = false;
             return;
         }
         if (!load(assets.sprite(complex, "item", icon))) {
             return;
         }
-        if (picture == null) {
-            picture = new Picture("weapon");
-        }
-        picture.setTexture(assetManager, texture, true);
-        picture.getMaterial().getAdditionalRenderState().setBlendMode(BlendMode.Alpha);
-        // sv_Weapon is a 32 by 27 slot in the status panel; HudPanel places it
-        if (picture.getParent() == null) {
-            guiNode.attachChild(picture);
-        }
+        hasPicture = true;
         revealing = true;
         frame = 0;
         vblanks = 0f;
     }
 
-    /** The picture, once a weapon has been shown; null before that. */
-    public Picture picture() {
-        return picture;
+    /** The layer, once a weapon has been shown; null before that. */
+    Layer layer() {
+        return layer;
+    }
+
+    /** False when the weapon in hand has no picture, so the HUD hides the layer. */
+    boolean hasPicture() {
+        return hasPicture;
     }
 
     /** ci_DrawWeapon is called from NewLev3, so the reveal runs on the VBLANK clock. */
-    public void update(float tpf) {
+    void update(float tpf) {
         if (!revealing) {
             return;
         }
@@ -109,6 +92,7 @@ public final class WeaponDisplay {
     }
 
     private void reveal(int f) {
+        int[] px = layer.argb();
         for (int[] p : order.frame(f)) {
             int x0 = p[0] * width / WeaponChange.WIDTH;
             int x1 = (p[0] + 1) * width / WeaponChange.WIDTH;
@@ -116,47 +100,29 @@ public final class WeaponDisplay {
             int y1 = (p[1] + 1) * height / WeaponChange.HEIGHT;
             for (int y = y0; y < y1 && y < height; y++) {
                 for (int x = x0; x < x1 && x < width; x++) {
-                    put(x, y, sprite[y * width + x]);
+                    px[y * width + x] = sprite[y * width + x];
                 }
             }
         }
-        texture.getImage().setUpdateNeeded();
-    }
-
-    /** jME textures are bottom up and the sprite rows are read top down, hence the flip. */
-    private void put(int x, int y, int argb) {
-        int at = ((height - 1 - y) * width + x) * 4;
-        pixels.put(at, (byte) ((argb >> 16) & 0xff));
-        pixels.put(at + 1, (byte) ((argb >> 8) & 0xff));
-        pixels.put(at + 2, (byte) (argb & 0xff));
-        pixels.put(at + 3, (byte) ((argb >>> 24) & 0xff));
+        layer.changed();
     }
 
     /** Takes the decoded pixels, since the reveal works a pixel at a time. */
     private boolean load(Assets.Sprite img) {
-        try {
-            if (img == null) {
-                return false;
-            }
-            width = img.width;
-            height = img.height;
-            sprite = img.argb;
-            if (pixels == null || pixels.capacity() != width * height * 4) {
-                // a fresh buffer is already zeroed, so the first weapon fades up out of nothing
-                pixels = BufferUtils.createByteBuffer(width * height * 4);
-                // sRGB, not Linear: gamma correction is on, so a texture that claims to be
-                // linear skips the conversion on sampling and comes out washed out
-                texture = new Texture2D(new Image(Image.Format.RGBA8, width, height, pixels,
-                        ColorSpace.sRGB));
-                texture.setMagFilter(com.jme3.texture.Texture.MagFilter.Nearest);
-                texture.setMinFilter(com.jme3.texture.Texture.MinFilter.NearestNoMipMaps);
-            }
-            // whatever was in hand stays put and is overwritten a pixel at a time, which is what
-            // ci_DrawWeapon does: it copies sv_ItemBuf into sv_Weapon, it does not clear first
-            return true;
-        } catch (Exception e) {
-            System.out.println("cannot show the weapon: " + e);
+        if (img == null) {
             return false;
         }
+        width = img.width;
+        height = img.height;
+        sprite = img.argb;
+        if (layer == null) {
+            // a fresh picture is all clear, so the first weapon fades up out of nothing
+            layer = new Layer(width, height);
+        } else if (layer.width() != width || layer.height() != height) {
+            layer.set(width, height, new int[width * height]);
+        }
+        // whatever was in hand stays put and is overwritten a pixel at a time, which is what
+        // ci_DrawWeapon does: it copies sv_ItemBuf into sv_Weapon, it does not clear first
+        return true;
     }
 }

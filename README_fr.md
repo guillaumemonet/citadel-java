@@ -1,9 +1,9 @@
-# Citadel — portage Java / jMonkeyEngine
+# Citadel — portage Java / OpenGL
 
 *[English version](README.md)*
 
 Un portage du jeu de tir à la première personne **Citadel**, sorti sur Amiga en 1995 et signé Virtual Design, reconstruit en Java sur
-[jMonkeyEngine](https://jmonkeyengine.org/). Chaque règle, chaque table et chaque format de données vient de
+OpenGL, sur la bibliothèque commune du studio [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit). Chaque règle, chaque table et chaque format de données vient de
 l'assembleur 68000 d'origine au lieu d'être réinventé ; seul le moteur de rendu est nouveau.
 
 ![Deux ennemis dans le premier complexe, LEVEL01A](docs/images/enemies.png)
@@ -11,7 +11,7 @@ l'assembleur 68000 d'origine au lieu d'être réinventé ; seul le moteur de ren
 L'original est un moteur de rendu logiciel à base de cellules : une grille de 64 × 64 cellules de 1024 unités, des murs dessinés
 comme des trapèzes texturés de l'arrière vers l'avant à partir d'une table de visibilité précalculée, tout en arithmétique entière,
 avec une sortie en pixels chunky convertie en cinq bitplanes Amiga. Le portage abandonne entièrement ce chemin de rendu
-— jMonkeyEngine dessine en vraie 3D — et garde ce qui compte vraiment : les formats de données et les
+— OpenGL dessine en vraie 3D — et garde ce qui compte vraiment : les formats de données et les
 règles du jeu.
 
 ## Captures d'écran
@@ -61,7 +61,7 @@ Télécharger `Citadel-<version>-windows-x64.zip` dans les
 
 ### Depuis les sources (PC)
 
-Prérequis : **Java 21** (JDK) ; le wrapper Gradle est fourni, et Gradle télécharge jMonkeyEngine
+Prérequis : **Java 21** (JDK) ; le wrapper Gradle est fourni, et Gradle télécharge LWJGL
 lors du premier build. La bibliothèque commune
 [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit) est compilée avec le jeu et doit
 se trouver deux dossiers plus haut, comme dans le dossier de travail du studio :
@@ -113,6 +113,12 @@ servent qu'aux outils et aux tests qui confrontent les disquettes au répertoire
 | `Esc` | quitter le niveau pour le hangar, comme dans l'original |
 | `-` `+` | vitesse du jeu |
 | `F5` / `F9` | sauvegarde / chargement rapide, un ajout du portage (voir plus bas) |
+| `F10` | résolution de la 3D : Amiga 320 × 200, basse, haute, ou celle de l'écran |
+| `F11`, `Alt`+`Entrée` | plein écran |
+| `F12` | réglages du rendu (shader, lignes de balayage, forme de l'image) |
+
+Une manette marche aussi : la croix avance et tourne, les gâchettes hautes font des pas de côté, A tire, B
+actionne, X passe à l'arme suivante, Y affiche la carte, START quitte le niveau et SELECT met en pause.
 
 Dans les écrans du serveur, les flèches (ou W/S/A/D) déplacent la sélection, et ENTRÉE, ESPACE, ÉCHAP ou un bouton de la souris
 valident, ce qui correspond à ce qu'en fait le gestionnaire clavier de SERVER. ÉCHAP sur l'image de couverture quitte le jeu.
@@ -158,9 +164,9 @@ du lecteur d'intro), et les poussées qui accompagnent un coup reçu (`sv_AddMov
 |---|---|---|
 | `core` | formats de données, modèle de niveau, règles du jeu | aucune |
 | `tools` | exportateur et inspecteurs, pour vérifier les formats | `core`, `java.desktop` |
-| `game` | interface jMonkeyEngine | `core`, jME 3.9 |
+| `game` | interface, rendu OpenGL, son | `core`, amiga-port-kit (LWJGL) |
 
-`core` ne dépend ni de jMonkeyEngine ni de `java.desktop`, si bien que l'ensemble des règles tourne
+`core` ne dépend ni d'OpenGL ni de `java.desktop`, si bien que l'ensemble des règles tourne
 sans affichage. `./gradlew :core:test` les met à l'épreuve sur les cartes fournies, notamment avec une marche aléatoire de
 20 000 pas à travers cinq niveaux qui vérifie que le joueur ne se retrouve jamais de l'autre côté d'une porte fermée.
 
@@ -194,7 +200,7 @@ VBLANK par image sur ce chemin). Toutes les captures d'écran de cette page ont 
 
 Le résultat embarque son propre environnement d'exécution Java et le jeu, mais aucune donnée du jeu : environ 80 Mo, pour l'essentiel
 l'environnement d'exécution. Deux choses évitent qu'il fasse le double — `--add-modules`, pour que jlink réduise le
-JDK à ce que jME utilise vraiment, et la suppression des bibliothèques natives LWJGL de toutes les plateformes sauf
+JDK à ce que le jeu utilise vraiment, et la suppression des bibliothèques natives LWJGL de toutes les plateformes sauf
 celle pour laquelle on construit.
 
 Les disquettes vont dans `~/.amiga-ports/citadel/adf` (voir [Les disquettes](#les-disquettes)). Le
@@ -246,6 +252,6 @@ Le moteur est fourni à des fins de compatibilité, de préservation et d'éduca
 
 ### Crédits et licence
 
-Citadel est Copyright © 1995, 2022 Virtual Design. Code original de Kane of Suspect. Sources d'origine : [pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Portage Java et jMonkeyEngine : **Guillaume Monet**, [Eloane Studio](https://studio.eloane.fr/). Écran de démarrage, lecture et téléchargement des disquettes : [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit).
+Citadel est Copyright © 1995, 2022 Virtual Design. Code original de Kane of Suspect. Sources d'origine : [pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Portage Java : **Guillaume Monet**, [Eloane Studio](https://studio.eloane.fr/). Écran de démarrage, lecture et téléchargement des disquettes : [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit).
 
 Ce paquet peut être librement copié et utilisé à des fins non commerciales selon les termes de la licence **GNU GPL-3.0** ; voir [LICENSE](LICENSE). Il est fourni sans aucune garantie.

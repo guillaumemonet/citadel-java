@@ -4,3 +4,4 @@
 *.png binary
 *.jpg binary
 *.adf binary
+*.bat text eol=crlf

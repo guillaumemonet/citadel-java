@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Citadel</string>
+    <string name="key_fire">FIRE</string>
+    <string name="key_use">USE</string>
+    <string name="key_step_left">&lt; STEP</string>
+    <string name="key_step_right">STEP &gt;</string>
+    <string name="key_map">MAP</string>
+    <string name="key_pause">PAUSE</string>
+    <string name="key_weapon">WEAPON</string>
+    <string name="key_escape">ESC</string>
+</resources>

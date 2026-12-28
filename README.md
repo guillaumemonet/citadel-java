@@ -1,256 +1,283 @@
-# Citadel — Java / OpenGL port
+# Citadel, in Java
 
 *[Version française](README_fr.md)*
 
-A port of the 1995 Amiga first-person shooter **Citadel** by Virtual Design, rebuilt in Java and
-OpenGL on the studio's [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit). Every rule, table and data format comes from the
-original 68000 assembly rather than being reinvented; only the renderer is new.
+The Amiga game **Citadel** (*Cytadela*, Virtual Design, 1995) in Java, for **PC and Android**, running **from the
+original game disks**. The repository contains no game data. This is an unofficial, non-profit fan port.
 
-![Two enemies in the first complex, LEVEL01A](docs/images/enemies.png)
-
-The original is a cell-based software renderer: a 64 × 64 grid of 1024-unit cells, walls drawn as
-textured trapezoids back to front from a precomputed visibility table, all integer arithmetic,
-output as chunky pixels and converted to five Amiga bitplanes. The port drops that rendering path
-entirely — OpenGL draws real 3D — and keeps what actually matters: the data formats and the
-game rules.
+The rules of the game were translated from the original 68000 source code, published by its authors under the GNU
+GPL-3.0, and compared with the original program step by step (see [Faithfulness](#faithfulness)). The game can be
+played from the hangar to the end of the campaign, with its music and sounds; the introduction is not ported yet.
+The original drew its 3D in software, cell by cell; here the graphics card draws it, through the
+[amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit) window (LWJGL, OpenGL), which also reads the
+keyboard, the mouse, gamepads and the touch pad.
 
 ## Screenshots
 
-<table>
-  <tr>
-    <td><img src="docs/images/title.png" alt="The title screen"></td>
-    <td><img src="docs/images/hangar.png" alt="The server's menu in the hangar"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>The cover picture the intro ends on</sub></td>
-    <td align="center"><sub>The server's menu, in its own font, over the hangar</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/complex-map.png" alt="MAPA, the map between complexes"></td>
-    <td><img src="docs/images/corridor.png" alt="A corridor in the first complex"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>MAPA, choosing the next complex to attack</sub></td>
-    <td align="center"><sub>A column of skulls, a carved face and a first aid kit</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/laboratory.png" alt="The laboratory complex"></td>
-    <td><img src="docs/images/sewers.png" alt="The sewers complex"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>The laboratory: each complex has its own texture set</sub></td>
-    <td align="center"><sub>The sewers</sub></td>
-  </tr>
-  <tr>
-    <td><img src="docs/images/interference.png" alt="Interference after being hit"></td>
-    <td><img src="docs/images/death.png" alt="The death card"></td>
-  </tr>
-  <tr>
-    <td align="center"><sub>The interference burst when a shot lands</sub></td>
-    <td align="center"><sub>The death sequence's first picture</sub></td>
-  </tr>
-</table>
+| | |
+|:---:|:---:|
+| ![The title](docs/screenshots/title.png) | ![The hangar](docs/screenshots/hangar.png) |
+| The cover picture the introduction ends on | The server's menu, in its own font, over the hangar |
+| ![The map](docs/screenshots/complex-map.png) | ![A corridor](docs/screenshots/corridor.png) |
+| MAPA, choosing the next complex to attack | A column of skulls, a carved face and a first aid kit |
+| ![Enemies](docs/screenshots/enemies.png) | ![The laboratory](docs/screenshots/laboratory.png) |
+| Two enemies in the first complex | The laboratory: each complex has its own walls |
+| ![The sewers](docs/screenshots/sewers.png) | ![The prison](docs/screenshots/prison.png) |
+| The sewers | The prison |
+| ![End of a level](docs/screenshots/end-level.png) | ![Death](docs/screenshots/death.png) |
+| The report at the end of a level | The death sequence |
+| ![Android](docs/screenshots/android-level.png) | ![Android, the hangar](docs/screenshots/android-hangar.png) |
+| Android: the Amiga 1200 touch pad | Android: the hangar |
 
-## Quick start
+*These pictures are taken from this port running. The Citadel name, title, graphics and all original assets remain
+the property of their respective authors and rights holders.*
 
-### Windows
+## Playing
 
-Download `Citadel-<version>-windows-x64.zip` from the
-[Releases](https://github.com/guillaumemonet/citadel-java/releases/latest), unzip it and run
-**`Citadel\Citadel.exe`**. Java is included, there is nothing to install.
+Download the latest version from the [Releases](../../releases/latest) page:
 
-### From source (PC)
+- **PC (Windows)**: `citadel-java-<version>-windows.zip`, unzip it and run **`citadel-java\citadel-java.exe`**.
+  Java is included, there is nothing to install.
+- **Android** (8.0 or newer): `citadel-java-<version>-android.apk`, open it on the phone and allow installation
+  from that source.
 
-Requirement: **Java 21** (JDK); the Gradle wrapper is provided, and Gradle downloads
-LWJGL on first build. The shared library
-[amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit) is built with the game and must
-sit two folders up, as in the studio's working folder:
+## The game data
+
+The port needs the five disks of the **original release** of the game. It is developed and tested on ADF images
+of the English release (Black Legend, 1995); the protection code of the original is present on them, so they are
+not a cracked version. No preservation image (IPF) of Citadel was found in the Software Preservation Society
+catalogue. Modified or cracked versions are not supported.
+
+| Disk | Volume | Contents |
+|---|---|---|
+| Disk 1 | AmigaDOS disk holding `CITADEL` | the loader, SERVER (menus) and the engine |
+| Disk 2 (optional) | boot block `CYT2` | the introduction (not ported yet) |
+| Disk 3 | boot block `CYT3` | introduction, cover picture, end sequence |
+| Disk 4 | boot block `CYT4` | panel, objects, texts, sounds, the new game |
+| Disk 5 | boot block `CYT5` | the levels, their walls and enemies, the music |
+
+The disks are recognised by their content (see `config_adf.json`), whatever their names; `.adf`, `.adz` and `.zip`
+images are accepted.
+
+On first launch, the Eloane Studio logo is shown while the program looks for them. If they are missing, it offers
+to **import** them from your computer or phone (**Import files…**, or drop them on the window), or you can copy
+them into the data folder (`~/.amiga-ports/citadel/adf` on PC, the application's own folder on Android); **Open
+folder**, **Retry** and **Quit** are offered too. The port never downloads the game.
+
+Virtual Design published the code and data of Citadel 1.0 under the GNU GPL-3.0 at
+[pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel), and an updated Amiga version (1.3) on Aminet.
+
+Nothing is extracted to disk: the disks are read in memory. Levels, walls, sprites, palettes, the panel, fonts,
+texts, music and sounds all come from them.
+
+## Build and run
+
+```
+./gradlew run                       play; disks in ../adf, ~/.amiga-ports/citadel/adf or -Padf=<folder>
+./gradlew run --args="LEVEL05B"     go straight into a level, and on through the campaign
+./gradlew test                      tests (those that read the disks are skipped when the disks are missing)
+./gradlew shot -Plevel=LEVEL03C     one picture of a level in build/shots (-Pscreen=title|hangar|map|endlevel|gameover…)
+./gradlew packageApp                the Windows version, with its own Java, in build/distributions
+./gradlew -p android assembleRelease   the Android version (Android SDK; signed when android/keystore.properties exists)
+```
+
+Java 21 (JDK); the Gradle wrapper is provided. The start-up screen, disk reading, unpacking, window, renderings,
+sound chip, music player, gamepads and touch pad come from
+[amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit), which is built with the game and must sit two
+folders up, as in the studio's working folder:
 
 ```bash
 git clone https://github.com/guillaumemonet/amiga-port-kit.git ports/amiga-port-kit
 git clone https://github.com/guillaumemonet/citadel-java.git ports/citadel-java/citadel-java
 cd ports/citadel-java/citadel-java
-./gradlew :game:run                   # the cover, then the server's menu in the hangar
-./gradlew :game:run --args=LEVEL05B   # or straight into a level, and on through the campaign
+./gradlew run          # Windows: gradlew.bat run
 ```
 
-### The disks
-
-On launch, the Eloane Studio logo is shown while the five original disks are looked for (common
-start-up screen of [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit)). If they are
-missing, a screen offers to:
-
-- **Download**: the five disks, a zip of 3.6 MB from
-  [amiga500archive.com](https://www.amiga500archive.com/). Virtual Design released Citadel, code and
-  data, under the GNU GPL-3.0 ([pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel)).
-  Nothing is downloaded without your click;
-- **Import files…**: pick the `.adf` files (or `.adz`, `.zip`), or drop them on the window. They
-  are copied to `~/.amiga-ports/citadel/adf`;
-- **Open folder**, **Retry**, **Quit**.
-
-From source, the disks are also looked for in `../adf` (or `-Padf=<path>`). Their names do not
-matter: each disk is recognised by its boot block (see `config_adf.json`). Disk 2 only carries the
-attract-mode intro and is optional.
-
-Nothing is converted ahead of time: maps, graphics, palettes, sounds, fonts and screens are read
-off the disks and decoded in memory as the game needs them (see `citadel.core.disk`). The
-Amiga-Citadel sources, as a sibling checkout in `../Amiga-Citadel` (or `-Poriginal=<path>`), are
-only needed by the tools and by the tests that hold the disks against the repository's `Data/`.
+## Manual
 
 ### Controls
 
-| key | action |
+| Key | Effect |
 |---|---|
 | mouse | turn |
-| `W` `S` / `A` `D` | walk / strafe |
-| `E`, right mouse button | use the wall you are facing |
-| left mouse button, `Ctrl` | fire |
-| `1` … `6`, `0` | pick a weapon, back to the bare hand |
-| `7`, `8`, `9` | take the red, green or blue card in hand; fire it at a card reader |
-| `M` | automap |
-| `Z` | interference off |
-| `P` | pause |
-| `Esc` | leave the level for the hangar, as the original does |
-| `-` `+` | game pace |
-| `F5` / `F9` | quick save / load, a port extra (see below) |
-| `F10` | resolution of the 3D: Amiga 320 × 200, low, high, or the screen's own |
-| `F11`, `Alt`+`Enter` | full screen |
-| `F12` | rendering settings (shader, scanlines, picture shape) |
+| W, S (or up, down) | walk forward, back |
+| A, D | step aside |
+| left, right | turn |
+| left mouse button, Ctrl | fire |
+| E, right mouse button | use the wall in front: switch, door, card reader |
+| 1 … 6, 0 | take a weapon, back to the bare hand |
+| 7, 8, 9 | take the red, green or blue card in hand; fire it at a card reader |
+| M (or Tab) | the map of the level |
+| Z | interference on or off |
+| P | pause |
+| Escape | leave the level for the hangar, as in the original |
+| -, + | pace of the game |
+| F5, F9 | quick save and load (not in the original, see below) |
+| F10 | resolution of the 3D: Amiga 320 × 200, low, high, or the screen's own |
+| F11 or Alt+Enter | full screen |
+| F12 | next rendering: sharp pixels, smooth, scanlines, CRT screen |
 
-A gamepad works too: the d-pad walks and turns, the shoulders strafe, A fires, B uses, X takes
-the next weapon, Y shows the map, START leaves the level and SELECT pauses.
+On an AZERTY keyboard, Z and M stay where they belong: Z goes by its position, M by its letter. In the server's
+screens, the arrows (or W, S, A, D) move, and Enter, Space, Escape or a mouse button chooses.
+Escape on the cover picture quits. The seven cheat codes of the original work too.
 
-In the server's screens the arrows (or W/S/A/D) move, and ENTER, SPACE, ESC or a mouse button
-picks, which is what SERVER's keyboard handler does with them. ESC on the cover picture quits.
+Gamepads work as they are plugged in (Xbox, PlayStation, 8BitDo…): D-pad to walk and turn, shoulders to step
+aside, A to fire, B to use, X for the next weapon, Y for the map, Start to leave the level, Select to pause.
 
-The original's seven cheat codes work too; [PORTING.md](PORTING.md#the-cheat-codes) explains how
-they were recovered from the obfuscated tables.
+On Android the game is played in landscape on a touch pad dressed as an Amiga 1200 around the picture: D-pad on
+the left with the steps aside, FIRE and USE on the right, MAP and PAUSE at the top left, ESC and WEAPON at the top
+right. A keyboard or a gamepad works too.
 
-## What works
+### Saved games
 
-- **The world** — all 28 levels and all 8 complexes: walls, sliding doors, floors, ceilings,
-  animated walls and columns, blood stains and plaques, items and both enemy species.
-- **Movement** follows the original rules, not a physics engine: the 307-unit player radius,
-  clamp-after-move sliding, corner handling, blocking columns, and the energy it costs to walk
-  into a wall.
-- **Doors and switches** — doors open as you approach and shut behind you; wall switches run
-  their command lists; teleports dissolve the view with the original chaos table.
-- **Combat** — enemies roam, close in, respect line of sight and shoot back; weapons fire hitscan
-  or real projectiles (fireballs, electricity, rockets that burst into fireballs), with ammunition,
-  weapon wear and the per-species vulnerability mask.
-- **Inventory** — weapons, ammunition, keycards, first aid, speed boost, vodka, and the six
-  warhead sections with their assembly gauge.
-- **Status panel** — the original panel with every widget where the engine puts it: energy,
-  heart monitor and the exhaustion behind it, compass, weapon reveal, ammunition, ID cards, and
-  the scrolling message line with the original texts.
-- **The front end** — SERVER's own flow, run as the script it is: the server's menu in the
-  hangar (with its panel dissolve, flashing cursor and options), LOAD GAME, TRAINING, the
-  scrolling credits, MAPA between complexes, the end-of-level report with its offer to save,
-  the death sequence and GAME OVER, and the end: three animations and the scrolling epilogue.
-- **Sound** — the 25 effects, positioned in the world for doors and enemies, and the five
-  ProTracker songs the server plays, rendered by a ProTracker player in `core`.
-- **Saves** — `Savegame.DAT` byte for byte: STRUCTURE copied into a slot after a level, as
-  ENDLEVEL_PART does, and loaded from the hangar's LOAD GAME. F5 and F9 add a quick save and
-  load the original does not have: F5 writes the slot ENDLEVEL_PART would have written before
-  this level, so loading it starts the level over.
+As in the original, the game offers to save at the end of each level, in one of the slots of `Savegame.DAT`,
+written byte for byte like the original's; LOAD GAME in the hangar loads it. F5 and F9 add a quick save the
+original does not have: F5 writes the slot the end of the previous level would have written, so loading it starts
+the level over. The saves are kept in the saves folder of amiga-port-kit: `~/.amiga-ports/citadel/saves` on PC (or
+the folder given by the `port.saves.dir` system property), the application's own storage on Android. A save left
+by earlier versions is taken over by itself.
 
-Not done yet: the intro (the animations are on disks 1 to 3 but stitched together by the intro
-player's own loads), and the pushes that go with a hit (`sv_AddMove` and the `sv_LastMove`
-rebound). [PORTING.md](PORTING.md#state) keeps the full list.
+### Display
 
-## How it is built
+The **Options** screen of the launcher (click "Options" or press O while the logo is shown) chooses window or full
+screen, the screen and its resolution, the window size, the rendering, the scaling, the pace, and on Android the
+touch pad's size, opacity and vibration. The choices are kept in `~/.amiga-ports/citadel/display.properties`.
 
-| module | contents | dependencies |
-|---|---|---|
-| `core` | data formats, level model, game rules | none |
-| `tools` | exporter and inspectors, for checking the formats | `core`, `java.desktop` |
-| `game` | front end, OpenGL renderer, sound | `core`, amiga-port-kit (LWJGL) |
+The 3D is drawn by the graphics card: each level's walls are sent to it once, its textures stay on it, and the
+sprites are drawn grouped by texture. The game runs at 50 steps a second, as on a PAL Amiga, and the picture
+follows the screen's refresh.
 
-`core` has no dependency on OpenGL or on `java.desktop`, so the whole rule set runs
-headless. `./gradlew :core:test` exercises it against the shipped maps, including a random walk of
-20 000 steps across five levels asserting the player never ends up on the far side of a shut door.
+## How the code is organised
 
-<img src="docs/images/level-overview.png" alt="Overview of LEVEL01A" width="400" align="right">
+| Package | Contents |
+|---|---|
+| `fr.eloane.citadel.core.disk` | the five disks: files, track-loaded blocks, PowerPacker |
+| `fr.eloane.citadel.core` | data formats, level model, rules of the game, saved games |
+| `fr.eloane.citadel.game` | the server's screens, 3D display, panel, music and sounds |
 
-The exporter (`./gradlew :tools:convert`, which reads Amiga-Citadel's `Data/`) writes a readable
-dump and an overview of every level into `build/assets/maps` — walls in white, doors in blue, switches in amber, columns in grey, items in
-green, enemies in red, the spawn as a blue square and the exit as a green one — which is how the
-decoding was checked against the game.
+`src/main/java` is the game itself, with nothing that belongs to a computer: it is shared with the Android version
+(`android/`). `src/desktop/java` holds what is proper to a computer: the start-up and the window. The rules
+(`core`) depend neither on OpenGL nor on the window, so they run headless in the tests. The disk images, the
+unpacking (PowerPacker), the sound chip (Paula), the ProTracker player, the mixing and the sound output, on PC and
+Android, come from amiga-port-kit.
 
-Two things were not written down anywhere and had to be worked out: `.VIR` graphics are stored
-column-major with a 65-byte stride, and the colour index is bit-reversed into bits 3..7 of each
-byte because the chunky-to-planar macro consumes bit 7 first. Cell values index the engine's
-sprite tables 1-based.
+## Faithfulness
 
-For verification without a window in the way, `./gradlew :game:shot` renders one frame to
-`build/shots` and exits: `-Plevel=LEVEL03C`,
-`-Pscreen=title|hangar|slots|credits|map|endlevel|dead|gameover|victory|epilogue`,
-`-Pat=x,y,angle`, `-Pcheat=HOTKISS`, `-Pframe=N` to take it later (the front end advances four
-VBLANKs a frame on that path). Every screenshot on this page was made that way.
+The rules are compared with the original program step by step. During development, the original engine, read from
+disk 1, is run beside the port with the same keys and the same random numbers (the original draws them from the
+Kickstart ROM, and so does the port), and after each pass of the game about 150 values are compared: the player,
+the heart and the clock, weapons and ammunition, doors, enemies, objects in flight, the automap and the map. With
+the port's deliberate changes switched off (see below):
 
-<br clear="right">
+- in 42 games played with random controls, two on each of the 21 levels for 400 passes, walking, shooting and
+  changing weapon, the port and the original stay identical to the end, deaths included;
+- of 337 games started on every item, teleporter, switch and card reader of the 21 levels, with every weapon in
+  hand, 336 stay identical; the last one crashes the original game. These games go through 19 teleports, 101
+  switches, 717 explosions and 200 deaths;
+- the square root and the rotation of the original give the same results as the port's over 500,000 inputs.
 
-## Packaging
+This comparison found 19 differences in the port, all corrected. The sounds, the picture, the end of a level, the
+cheat codes and the easy mode are not compared this way; they were checked by reading the original code. The 187
+tests of the repository read the disks and check the formats and the rules; the comparison tool itself is not part
+of the repository.
 
-```sh
-./gradlew :game:jpackage              # a self-contained folder in game/build/jpackage/Citadel
-./gradlew :game:packageZip            # that folder zipped for a release, in game/build/distributions
-./gradlew :game:jpackage -Ptype=msi   # a Windows installer, which needs the WiX toolset
-```
+## Known differences
 
-The result carries its own Java runtime and the game, but no game data: about 80 MB, most of it
-the runtime. Two things keep that from being twice the size — `--add-modules` so jlink strips the
-JDK down to what the game actually uses, and dropping the LWJGL natives for every platform except the
-one being built for.
+- four mistakes of the original are corrected, each of them behind a switch (`GameState.Departures`) that brings
+  the original's behaviour back: the push of a shot or an enemy goes in its own direction (the original turns a
+  push west or south into one east or north); a move cannot cross into another square through a shut wall; the
+  last ring of an explosion goes where the source code says, instead of where the released program's wrong address
+  sends it; objects stop at the edge of the map instead of coming back on the other side;
+- the introduction is not ported: the game starts on the cover picture the introduction ends on;
+- the 3D is drawn by the graphics card, in perspective and at the screen's resolution, instead of the original's
+  cell-by-cell software renderer at 320 × 200; F10 brings back the Amiga's resolution;
+- F5 and F9 (quick save and load) are not in the original;
+- the sounds come from where they are made in the level, as in the original, but they are mixed in 16 bits by
+  amiga-port-kit.
 
-The disks go to `~/.amiga-ports/citadel/adf` (see [The disks](#the-disks)). The save file is kept
-in a per-user folder: `%LOCALAPPDATA%\Citadel` on Windows, `~/Library/Application Support/Citadel`
-on macOS, `~/.local/share/citadel` elsewhere.
+## Origin of the sources
 
-## Documentation
-
-- **[PORTING.md](PORTING.md)** — coordinate system, movement rules, every ported routine with the
-  assembly labels it comes from, where the port deliberately departs from the original, and the
-  current state.
-- **[tools/README.md](tools/README.md)** — every original data format, decoded, with the assembly
-  label that proves each claim.
+The rules of the game, the formats and the server's screens were translated from the original 68000 source code,
+published by Virtual Design under the GNU GPL-3.0 ([pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel)).
+This port is therefore a derivative work of that code, and is under the same licence. The 68000 code itself is not
+included in this repository; the renderer is new.
 
 ## Legal Notice & Game Assets
 
 ### Independent Engine Implementation
 
-This project is an independent reimplementation of the *Citadel* engine, designed to reproduce the original game's behavior on modern platforms.
+This project is an independent reimplementation of the *Citadel* engine, designed to reproduce the original
+game's behaviour on modern platforms.
 
-The engine has been developed from the original source code, published by Virtual Design under the GNU GPL-3.0 ([pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel)), through technical analysis and compatibility testing. That source code is not included in this repository.
+The engine was translated from the original source code published by its authors under the GNU GPL-3.0 (see
+[Origin of the sources](#origin-of-the-sources)), and compared with the original program. The repository contains
+none of the original game's code or executables, and no emulator.
+
+### Rights holders
+
+The holders of the rights were researched in December 2026, from public sources only (this is not legal advice):
+
+- *Citadel* was developed by **Virtual Design**, that is **Paweł Matusz** and **Artur Bardowski**, and published in
+  1995 by **Arrakis Software** (Polish version) and **Black Legend** (English version).
+- In 2022 the authors published the code and data of version 1.0 under the GNU GPL-3.0, and an updated Amiga
+  version on Aminet. In 2026 they released *Citadel Remonstered*, a remake for PC, on GOG.
+- The rights are still held by **Virtual Design**.
+
+If you hold the rights, or know who does, please open an issue or contact the author: we will gladly credit you as
+you wish, or take the project down at your request. Until then, any request for removal will be honoured without
+argument.
 
 ### Original Game Files
 
-This project requires original game files, such as the game's five Amiga ADF disk images, to run.
+This project requires original game files to run.
 
 **Original game files are not included in this project.**
 
-Users must obtain and provide their own game files from a legally authorized source. Before downloading or using this engine, users are required to confirm that they possess a legally obtained copy of the original game.
+Users must obtain and provide their own game files from a legally authorized source. Before downloading or using
+this engine, users are required to confirm that they possess a legally obtained copy of the original game.
 
-On first launch the game asks the user for their own disk images, or offers to download them: Virtual Design released Citadel, code and data, under the GNU GPL-3.0, and the official sources are at [pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Nothing is downloaded without the user's consent. Neither the repository nor the Windows package contains the game data. The screenshots in this README only illustrate the project.
+The port is developed and tested only on images of the original, unmodified release. It does not rely on, and
+does not support, cracked or otherwise modified versions of the game.
+
+Neither the repository, the PC package nor the APK contains the game data, and the port never downloads it.
 
 Eloane Studio does not host, distribute, or provide unauthorized copies of copyrighted game assets.
 
+### Screenshots
+
+The screenshots in this README are taken from this port running, only to illustrate the project. The game's name,
+title, graphics and all original assets shown remain the property of their respective authors and rights holders.
+
 ### Copyright & Trademarks
 
-All original game names, trademarks, graphics, music, and other proprietary assets of *Citadel* remain the property of their respective copyright holders (Virtual Design).
+All original game names, trademarks, graphics, music, levels and other proprietary assets of *Citadel* remain the
+property of their respective copyright holders (Virtual Design).
 
-This project is an independent, unofficial implementation and is not affiliated with, endorsed by, or sponsored by the original game's developers or publishers.
+This project is an independent, unofficial implementation and is not affiliated with, endorsed by, or sponsored
+by the original game's developers or publishers.
 
-This project is strictly non-commercial; if a rights holder wishes it to be taken down, just open an issue or contact the author.
+This project is strictly non-commercial; if a rights holder wishes it to be taken down, just open an issue or
+contact the author.
+
+### License
+
+The code of this repository is under the [GNU GPL-3.0](LICENSE), the licence of the original sources it is
+translated from. amiga-port-kit, which it uses, is under the MIT licence, which is compatible. The licence covers
+neither the game data, which this repository does not contain, nor the Eloane Studio name and logo: see
+[branding/LICENSE.md](https://github.com/guillaumemonet/amiga-port-kit/blob/main/branding/LICENSE.md) in
+amiga-port-kit. It comes with absolutely no warranty of any kind.
 
 ### Preservation
 
-The purpose of this project is to preserve the technical behavior and gameplay experience of classic video games while making them accessible on modern systems.
+The purpose of this project is to preserve the technical behavior and gameplay experience of classic video games
+while making them accessible on modern systems.
 
 The engine is provided for compatibility, preservation, and educational purposes.
 
-### Credits and licence
+## Credits
 
-Citadel is Copyright © 1995, 2022 Virtual Design. Original code by Kane of Suspect. Original sources: [pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Java port: **Guillaume Monet**, [Eloane Studio](https://studio.eloane.fr/en/). Start-up screen, disk reading and download: [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit).
-
-This package is free to copy and use for non-commercial purposes under the terms of the **GNU GPL-3.0** licence; see [LICENSE](LICENSE). It comes with absolutely no warranty of any kind.
+Original game: **Virtual Design** (Paweł Matusz, Artur Bardowski), Copyright © 1995, 2022 Virtual Design; original
+code by Kane of Suspect; published by **Arrakis Software** and **Black Legend** (1995). Original sources:
+[pawelmat/Amiga-Citadel](https://github.com/pawelmat/Amiga-Citadel). Java version:
+**[Guillaume Monet](https://github.com/guillaumemonet)**, [Eloane Studio](https://studio.eloane.fr/en/). Start-up
+screen, disk reading, display and sound: [amiga-port-kit](https://github.com/guillaumemonet/amiga-port-kit).

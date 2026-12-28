@@ -1,9 +1,29 @@
-*.code-workspace
-.vscode
-
-# build output
-build/
-tools/out/
+# Construction
 .gradle/
+build/
+out/
+android/.gradle/
+android/build/
+local.properties
+android/local.properties
 
-# never versioned
+# Signature Android
+android/keystore.properties
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+.vscode/
+nbproject/private/
+
+# Données du jeu d'origine : jamais versionnées (elles restent dans ../adf, ../extracted)
+*.adf
+*.adz
+*.dms
+*.ipf
+*.lha
+*.lzx
+adf/
+extracted/

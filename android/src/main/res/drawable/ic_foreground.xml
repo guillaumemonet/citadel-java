@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- a fortress tower and a sight drawn for the application: no picture of the game -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#5A5F68"
+        android:pathData="M38,78 V44 H34 V34 H40 V38 H46 V34 H52 V38 H56 V34 H62 V38 H68 V34 H74 V44 H70 V78 Z" />
+    <path android:fillColor="#2A2D33" android:pathData="M48,78 V64 A6,6 0 0,1 60,64 V78 Z" />
+    <path android:fillColor="#F2C230" android:pathData="M51,48 H57 V54 H51 Z" />
+    <path android:strokeColor="#FF4A30" android:strokeWidth="3"
+        android:pathData="M54,22 V30 M54,82 V90 M22,56 H30 M78,56 H86" />
+</vector>

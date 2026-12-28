@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="key_fire">TIR</string>
+    <string name="key_use">ACTION</string>
+    <string name="key_step_left">&lt; PAS</string>
+    <string name="key_step_right">PAS &gt;</string>
+    <string name="key_map">CARTE</string>
+    <string name="key_pause">PAUSE</string>
+    <string name="key_weapon">ARME</string>
+    <string name="key_escape">ÉCHAP</string>
+</resources>

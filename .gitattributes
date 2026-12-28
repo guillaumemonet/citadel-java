@@ -1,7 +1,10 @@
-# Keep the repository in LF whatever the editor or the platform writes.
+# Fins de ligne : LF dans le dépôt et dans les fichiers de travail, sauf les scripts Windows
 * text=auto eol=lf
-
-*.png binary
-*.jpg binary
-*.adf binary
 *.bat text eol=crlf
+*.cmd text eol=crlf
+
+*.jar binary
+*.png binary
+*.webp binary
+*.wav binary
+*.mod binary
